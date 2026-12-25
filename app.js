@@ -1,5 +1,5 @@
 (()=>{
-const MINT='H63eP3pM6CPdFyK9P4a4JvUKQDcc3Sn3zY8ejnPHpump';
+const MINT='DprTrFkug9DH4LWqKTjmcJTHrZM3GhDm2jERrARRpump';
 const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const $=s=>document.querySelector(s),$$=s=>document.querySelectorAll(s);
 
