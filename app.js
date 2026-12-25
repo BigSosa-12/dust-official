@@ -30,7 +30,7 @@ const spr=document.createElement('canvas');spr.width=spr.height=32;
 {const s=spr.getContext('2d'),r=s.createRadialGradient(16,16,0,16,16,16);r.addColorStop(0,'rgba(255,240,190,1)');r.addColorStop(.3,'rgba(233,180,80,.75)');r.addColorStop(1,'rgba(200,140,40,0)');s.fillStyle=r;s.fillRect(0,0,32,32)}
 function size(){const d=Math.min(devicePixelRatio||1,1.5);W=innerWidth;H=innerHeight;c.width=W*d;c.height=H*d;g.setTransform(d,0,0,d,0,0);
   const n=W<760?26:60;P=Array.from({length:n},()=>({x:Math.random()*W,y:Math.random()*H,r:Math.random()**2*5+1.2,vx:Math.random()*10+3,vy:-(Math.random()*9+2),p:Math.random()*7}))}
-function frame(t){raf=requestAnimationFrame(frame);if(t-last<33)return;const dt=Math.min((t-last)/1000,.05);last=t;g.clearRect(0,0,W,H);
+function frame(t){raf=requestAnimationFrame(frame);if(t-last<33)return;if(scrollY<innerHeight*.8&&stage.classList.contains('live')){g.clearRect(0,0,W,H);last=t;return}const dt=Math.min((t-last)/1000,.05);last=t;g.clearRect(0,0,W,H);
   for(const q of P){q.x+=q.vx*dt;q.y+=q.vy*dt;if(q.y<-12)q.y=H+12;if(q.x>W+12)q.x=-12;
     g.globalAlpha=.18+.5*Math.abs(Math.sin(t/1400+q.p));g.drawImage(spr,q.x-q.r,q.y-q.r,q.r*2,q.r*2)}}
 if(!still){size();let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!==w){w=innerWidth;size()}});raf=requestAnimationFrame(frame);

@@ -158,3 +158,4 @@ h1 span{margin:0 auto}
 .herocopy{padding-top:calc(44svh + 62px)}
 .mission{padding-top:80px}
 }
+.hero .glass{backdrop-filter:none;-webkit-backdrop-filter:none;background-color:rgba(12,10,5,.6)}
