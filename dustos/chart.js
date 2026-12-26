@@ -5,7 +5,7 @@ const cv=document.createElement('canvas'),tip=document.createElement('div'),base
 tip.className='do-tip';tip.hidden=true;wrap.append(cv,tip);
 cv.setAttribute('role','img');cv.setAttribute('aria-label','Price candle chart with volume');
 const g=cv.getContext('2d'),b=base.getContext('2d'),still=matchMedia('(prefers-reduced-motion: reduce)').matches;
-let data=[],tf='15m',W=0,H=0,D=1,count=60,end=0,hover=null,visible=false,raf=0,jolt=null,key='',last=0,geo=null,dirty=true,born=0;
+let data=[],tf='15m',W=0,H=0,D=1,count=60,end=0,hover=null,visible=false,raf=0,jolt=null,key='',last=0,geo=null,dirty=true,born=0,morph=null,axis=null,pulse=null;
 const UP='#14f195',DN='#ff3d5a',GOLD='#f2cf72',BLUE='#38c6ff',AX=64,PAD=10;
 const price=v=>v>=1000?v.toLocaleString('en-US',{maximumFractionDigits:0}):v>=1?v.toFixed(2):v>=.001?v.toFixed(5):v.toPrecision(3);
 const sub=v=>{if(v>=.001)return '$'+price(v);const [m,e]=v.toExponential(3).split('e'),z=-e-1;return '$0.0'+String(z).replace(/\d/g,d=>'₀₁₂₃₄₅₆₇₈₉'[d])+m.replace('.','')};
@@ -18,7 +18,8 @@ const line=(c,pts,color,width,glow)=>{if(pts.length<2)return;c.beginPath();pts.f
   if(glow){c.shadowColor=color;c.shadowBlur=glow}c.stroke();c.shadowBlur=0};
 function layer(){
   dirty=false;b.setTransform(D,0,0,D,0,0);b.clearRect(0,0,W,H);geo=null;if(!data.length)return;
-  const v=view(),lo=Math.min(...v.list.map(c=>c.l)),hi=Math.max(...v.list.map(c=>c.h)),span=(hi-lo)||hi*.02||1,min=lo-span*.07,max=hi+span*.09;
+  const v=view(),lo=Math.min(...v.list.map(c=>c.l)),hi=Math.max(...v.list.map(c=>c.h)),span=(hi-lo)||hi*.02||1;let min=lo-span*.07,max=hi+span*.09;
+  if(morph&&axis){min=axis.min+(min-axis.min)*morph.q;max=axis.max+(max-axis.max)*morph.q}
   const hasV=v.list.some(c=>c.v>0),PH=H-(hasV?H*.2+22:24),PW=W-AX-PAD,slot=PW/Math.max(v.n,8);
   /* few candles are centred so the plot never looks half empty */
   const off=PAD+(PW-slot*v.n)/2,x=i=>off+slot*(i+.5),y=p=>8+(max-p)/(max-min)*(PH-14);
@@ -58,8 +59,12 @@ function layer(){
   const hiI=v.list.findIndex(c=>c.h===hi),loI=v.list.findIndex(c=>c.l===lo),lab=(t,i,yy)=>{const half=b.measureText(t).width/2;b.fillText(t,Math.max(half,Math.min(x(i),W-AX-half)),yy)};
   lab('H '+sub(hi),hiI,Math.max(7,y(hi)-8));lab('L '+sub(lo),loI,Math.min(PH-4,y(lo)+9));b.textAlign='start';
 }
+function step(t){
+  if(!morph)return;const k=Math.min(1,(t-morph.at)/700),q=1-Math.pow(1-k,3),a=morph.from,b=morph.to,m=v=>a[v]+(b[v]-a[v])*q;
+  morph.q=q;if(data[data.length-1]===morph.live){Object.assign(morph.live,{o:b.o,h:m('h'),l:m('l'),c:m('c'),v:b.v===null?null:(a.v||0)+(b.v-(a.v||0))*q});dirty=true}
+  if(k>=1){if(data[data.length-1]===morph.live)Object.assign(morph.live,b);morph=null}}
 function paint(t){
-  if(!W)return;if(dirty)layer();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);if(!geo)return;
+  if(!W)return;if(t)step(t);if(dirty)layer();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);if(!geo)return;
   const {v,x,y,slot,PH,path,hasV,flows}=geo;
   const grow=still||!born||!t?1:Math.min(1,(t-born)/650);
   if(grow<1){const w=Math.ceil(cv.width*(1-Math.pow(1-grow,3)));g.drawImage(base,0,0,w,cv.height,0,0,w,cv.height)}else g.drawImage(base,0,0);
@@ -79,6 +84,9 @@ function paint(t){
     const py=y(v.list[v.n-1].c),w=W-AX;dot((t/9)%w,py,'255,240,180',12);dot(w-(t/13)%w,py,'56,198,255',10);
   }
   const c=v.list[v.n-1],yy=y(c.c),col=c.c>=c.o?UP:DN,atEnd=v.s+v.n===data.length;
+  if(!still&&t&&hasV){const w=W-AX,sx=((t/3100)%1.5)*w,vg=g.createLinearGradient(sx-60,0,sx+60,0);vg.addColorStop(0,'rgba(255,240,190,0)');vg.addColorStop(.5,'rgba(255,240,190,.16)');vg.addColorStop(1,'rgba(255,240,190,0)');
+    g.globalCompositeOperation='lighter';g.fillStyle=vg;g.fillRect(Math.max(0,sx-60),PH,Math.max(0,Math.min(120,w-sx+60)),H-18-PH);g.globalCompositeOperation='source-over'}
+  if(!still&&t&&pulse){const k=(t-pulse.at)/1100;if(k<1){const pg=g.createLinearGradient(0,yy-26,0,yy+26),rgb=pulse.up?'20,241,149':'255,61,90';pg.addColorStop(0,`rgba(${rgb},0)`);pg.addColorStop(.5,`rgba(${rgb},${.45*(1-k)})`);pg.addColorStop(1,`rgba(${rgb},0)`);g.fillStyle=pg;g.fillRect(0,yy-26,W-AX,52)}else pulse=null}
   g.setLineDash([2,5]);line(g,[[0,yy],[W-AX,yy]],col,1);g.setLineDash([]);
   g.shadowColor=col;g.shadowBlur=14;g.fillStyle=col;g.fillRect(W-AX+2,yy-9,AX-3,18);g.shadowBlur=0;g.fillStyle='#000';g.fillText(sub(c.c),W-AX+5,yy);
   if(!still&&t&&atEnd){const px=x(v.n-1),k=(t/1400)%1;g.beginPath();g.arc(px,yy,3+k*14,0,7);g.strokeStyle=`rgba(255,240,190,${.85*(1-k)})`;g.lineWidth=1.5;g.stroke()}
@@ -87,7 +95,7 @@ function paint(t){
       for(let n=0;n<2;n++){let px=x(v.n-1),py=0;g.beginPath();g.moveTo(px,py);while(py<yy){py=Math.min(yy,py+14);px+=(Math.random()-.5)*22;g.lineTo(px,py)}g.stroke()}
       g.globalAlpha=1;g.shadowBlur=0}else jolt=null}
   if(hover){const i=Math.max(0,Math.min(v.n-1,Math.floor((hover.x-x(0)+slot/2)/slot))),d=v.list[i],px=x(i);
-    g.fillStyle='rgba(255,240,190,.5)';g.fillRect(px,0,1,H-18);g.fillRect(0,hover.y,W-AX,1);
+    g.shadowColor=GOLD;g.shadowBlur=10;g.fillStyle='rgba(255,240,190,.7)';g.fillRect(px,0,1,H-18);g.fillRect(0,hover.y,W-AX,1);g.shadowBlur=0;
     if(hover.y<PH){const p=geo.max-(hover.y-8)/(PH-14)*(geo.max-geo.min);if(p>0){g.fillStyle=GOLD;g.fillRect(W-AX+2,hover.y-8,AX-3,16);g.fillStyle='#000';g.fillText(sub(p),W-AX+5,hover.y)}}
     tip.hidden=false;tip.textContent=`${stamp(d.t)}\nOpen ${sub(d.o)}  High ${sub(d.h)}\nLow ${sub(d.l)}  Close ${sub(d.c)}${hasV?'\nVolume $'+vol(d.v):''}`;
     tip.style.left=(px>W/2?8:Math.max(8,W-AX-tip.offsetWidth-8))+'px'}else tip.hidden=true;
@@ -112,10 +120,15 @@ cv.addEventListener('pointermove',e=>{const p=pos(e);if(pts.has(e.pointerId))pts
   hover=p;if(drag&&data.length>count&&geo){const n=Math.max(count,Math.min(data.length,Math.round(drag.end-(p.x-drag.x)/geo.slot)));if(n!==end){end=n;dirty=true}}paint(0)});
 const up=e=>{pts.delete(e.pointerId);drag=null;if(pts.size<2)pinch=null};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('pointerleave',()=>{hover=null;paint(0)});
-return {set(list,newTf,id){const same=id===key&&newTf===tf,prev=data[data.length-1],atEnd=end>=data.length;
+return {set(list,newTf,id){const same=id===key&&newTf===tf,prev=data[data.length-1],atEnd=end>=data.length,now=list[list.length-1];
+    morph=null;axis=same&&geo?{min:geo.min,max:geo.max}:null;
+    /* only the newest candle moves; history is drawn exactly as received */
+    if(same&&prev&&now&&!still&&visible){const newer=now.t>prev.t,moved=!newer&&now.t===prev.t&&(now.c!==prev.c||now.h!==prev.h||now.l!==prev.l);
+      if(newer||moved){const from=newer?{o:now.o,h:now.o,l:now.o,c:now.o,v:0}:{...prev},live={...now,...from,t:now.t};list=[...list.slice(0,-1),live];morph={at:performance.now(),from,to:{...now},live,q:0}}
+      if(now.c!==prev.c)pulse={at:performance.now(),up:now.c>prev.c}}
     data=list;tf=newTf;key=id;
     if(!same){count=W<600?60:110;end=list.length;hover=null;born=performance.now()}else if(atEnd)end=list.length;
     clamp();if(atEnd||!same)end=list.length;
-    const now=list[list.length-1];if(same&&prev&&now&&Math.abs(now.c/prev.c-1)>=.03)jolt={at:performance.now(),up:now.c>prev.c};
+    if(same&&prev&&now&&Math.abs(now.c/prev.c-1)>=.03)jolt={at:performance.now(),up:now.c>prev.c};
     redraw();run()},zoom,range,fmt:sub,count:()=>data.length};
 };

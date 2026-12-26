@@ -113,7 +113,7 @@ function parseCandles(target,tf,r){
     if(TF[tf]>native)list=aggregate(list,TF[tf])}
   else list=clean((r.data.data.attributes.ohlcv_list||[]).map(c=>({t:c[0]*1000,o:+c[1],h:+c[2],l:+c[3],c:+c[4],v:+c[5]})));
   return {list,at:r.at,stale:r.stale}}
-const candles=async(target,tf,prio=0)=>parseCandles(target,tf,await request(candleUrl(target,tf),{ttl:TF[tf]<900?30000:60000,prio}));
+const candles=async(target,tf,prio=0)=>parseCandles(target,tf,await request(candleUrl(target,tf),{ttl:TF[tf]<900?14000:prio?60000:20000,prio}));
 const peekCandles=(target,tf)=>parseCandles(target,tf,peek(candleUrl(target,tf)));
 async function trades(pool,mint){const r=await request(`${GT}/networks/solana/pools/${pool}/trades`,{ttl:60000,prio:4});
   return {list:(r.data.data||[]).map(d=>d.attributes).map(a=>({at:Date.parse(a.block_timestamp),usd:+a.volume_in_usd,
@@ -208,16 +208,16 @@ function breakout(list){
 const largeThreshold=liq=>Math.max(500,(liq||0)*.005);
 
 /* ---- live pool feed: GeckoTerminal trending and newly created Solana pools ---- */
-function poolCoins(r,isNew){const toks=tokenMap(r.data.included);return (r.data.data||[]).map(p=>{const a=p.attributes,id=p.relationships.base_token.data.id,t=toks.get(id)||{},mint=id.replace(/^solana_/,''),
+function poolCoins(r,isNew,from=0){const toks=tokenMap(r.data.included);return (r.data.data||[]).map((p,at)=>{const a=p.attributes,id=p.relationships.base_token.data.id,t=toks.get(id)||{},mint=id.replace(/^solana_/,''),
     dex=(((p.relationships.dex||{}).data)||{}).id||'',ch=a.price_change_percentage||{},price=num(a.base_token_price_usd),liq=num(a.reserve_in_usd),vol24=num(a.volume_usd&&a.volume_usd.h24);
   /* reference points: the price now and what it was 24h, 6h, 1h and 5m ago */
   const spark=[ch.h24,ch.h6,ch.h1,ch.m5,0].map(num).filter(v=>v!==null&&v>-100).map(v=>price/(1+v/100)).filter(v=>v>0);
   return {id:'sol:'+mint,mint,symbol:t.symbol||String(a.name).split(' / ')[0],name:t.name||String(a.name).split(' / ')[0],image:safeImg(t.image_url),price,chg24:num(ch.h24),vol24,liq,spark,
-    updated:r.at,born:a.pool_created_at?Date.parse(a.pool_created_at):null,src:/pump/.test(dex)?'pump':isNew?'new':'sol'}})
+    rank:isNew?null:from+at+1,updated:r.at,born:a.pool_created_at?Date.parse(a.pool_created_at):null,src:/pump/.test(dex)?'pump':isNew?'new':'sol'}})
   .filter(x=>x.price>0&&x.mint!==SOL&&x.mint!==USDC&&!/^(USDC|USDT|SOL|WSOL)$/i.test(x.symbol)&&x.liq>=3000&&x.vol24>=(isNew?3000:15000))}
 async function hot(){const u=`${GT}/networks/solana/`,get=q=>request(u+q,{ttl:75000,prio:3,save:false});
   const r=await Promise.allSettled([get('trending_pools?include=base_token'),get('trending_pools?include=base_token&page=2'),get('new_pools?include=base_token')]);
-  const out=new Map();r.forEach((x,i)=>{if(x.status==='fulfilled')for(const coin of poolCoins(x.value,i===2))if(!out.has(coin.id))out.set(coin.id,coin)});
+  const out=new Map();r.forEach((x,i)=>{if(x.status==='fulfilled')for(const coin of poolCoins(x.value,i===2,i===1?((r[0].value&&r[0].value.data.data)||[]).length:0))if(!out.has(coin.id))out.set(coin.id,coin)});
   if(!out.size)throw new Error('feed unavailable');return [...out.values()]}
 
 /* ---- accumulation / distribution: Chaikin money flow over the last 20 candles ---- */

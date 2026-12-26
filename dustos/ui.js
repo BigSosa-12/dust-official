@@ -294,8 +294,11 @@ function renderStream(){
 const cards=new Map(),SLOTS=10,SRC={cg:'Searched on CoinGecko',pump:'Pump.fun pool',sol:'Trending on Solana',new:'New pool'};
 let hotList=[],slots=[],cursor=0,turn=0,holdUntil=0;
 const known=new Set(),fresh_=new Set();
+/* position in the source's own list, and how it changed since that source was last read */
+const places=new Map(),moves=new Map();
+function track(list){for(const [id,rank] of list){const old=places.get(id);if(old!==undefined&&old!==rank)moves.set(id,{d:old-rank,at:Date.now()});places.set(id,rank)}}
 function deck(){const by={pump:[],sol:[],new:[]};for(const x of hotList)by[x.src].push(x);
-  const lists=[(trend?trend.coins:[]).map(c=>({...c,src:'cg'})),by.pump,by.sol,by.new],out=[];
+  const lists=[(trend?trend.coins:[]).map((c,i)=>({...c,src:'cg',rank:i+1})),by.pump,by.sol,by.new],out=[];
   for(let i=0;lists.some(l=>i<l.length);i++)for(const l of lists)if(l[i])out.push(l[i]);return out}
 function cardFor(c){let k=cards.get(c.id);if(k)return k;
   const tag=h('small',{class:'tag t-'+c.src}),p=h('b',{class:'px'}),ch=h('span'),vol=h('small'),age=h('small'),line=h('div',{class:'line'});
@@ -303,7 +306,10 @@ function cardFor(c){let k=cards.get(c.id);if(k)return k;
     h('span',{class:'who'},c.image?h('img',{src:c.image,alt:'',width:26,height:26,loading:'lazy',referrerpolicy:'no-referrer'}):null,h('span',{},h('b',{},c.symbol),h('small',{},c.name))),tag,p,ch,line,vol,age);
   k={el,tag,p,ch,vol,age,line,raw:null,sp:'',sym:el.querySelector('.who b'),nm:el.querySelector('.who small')};cards.set(c.id,k);return k}
 function update(k,c){
-  const isNew=fresh_.has(c.id);k.sym.textContent=c.symbol;k.nm.textContent=c.name;k.tag.textContent=(isNew?'New · ':'')+SRC[c.src];k.el.classList.toggle('isnew',isNew);
+  const isNew=fresh_.has(c.id);k.sym.textContent=c.symbol;k.nm.textContent=c.name;const mv=moves.get(c.id),recent=mv&&Date.now()-mv.at<120000;
+  fill(k.tag,(isNew?'New · ':'')+(c.rank?'#'+c.rank+' ':'')+SRC[c.src],recent?h('span',{class:'move '+(mv.d>0?'up':'down')},(mv.d>0?'▲':'▼')+Math.abs(mv.d)):null);k.el.classList.toggle('isnew',isNew);
+  if(recent&&k.moved!==mv.at){k.moved=mv.at;k.el.classList.remove('moved-up','moved-down');void k.el.offsetWidth;k.el.classList.add(mv.d>0?'moved-up':'moved-down')}
+  if(has(c.price)&&has(k.raw)&&k.raw>0&&Math.abs(c.price/k.raw-1)>=.02){k.el.classList.remove('zap');void k.el.offsetWidth;k.el.classList.add('zap')}
   k.ch.className='chg '+tone(c.chg24);k.ch.textContent=arrow(c.chg24)+' '+pct(c.chg24)+' 24h';
   k.el.classList.toggle('pos',c.chg24>0);k.el.classList.toggle('neg',c.chg24<0);k.el.setAttribute('aria-pressed',String(cur.id===c.id||cur.mint===c.mint&&!!c.mint));
   k.vol.textContent='Vol '+usd(c.vol24);k.vol.hidden=!has(c.vol24);k.age.textContent=c.born?'Pool '+ago(c.born):ago(c.updated);
@@ -316,7 +322,9 @@ function renderTrend(){
   const by=new Map(d.map(c=>[c.id,c]));
   slots=slots.filter(id=>by.has(id));for(const c of d){if(slots.length>=SLOTS)break;if(!slots.includes(c.id))slots.push(c.id)}
   for(const [id,k] of cards)if(!slots.includes(id)){k.el.remove();cards.delete(id)}
+  const was=new Map([...cards].map(([id,k])=>[id,k.el.offsetLeft]));
   slots.forEach((id,i)=>{const c=by.get(id),k=cardFor(c);update(k,c);if(strip.children[i]!==k.el)strip.insertBefore(k.el,strip.children[i]||null)});
+  if(!still)for(const [id,k] of cards){const dx=was.has(id)?was.get(id)-k.el.offsetLeft:0;if(dx)k.el.animate([{transform:`translateX(${dx}px)`},{transform:'none'}],{duration:600,easing:'cubic-bezier(.2,.8,.2,1)'})}
   trendMeta.textContent=`Rotating through ${d.length} real coins: CoinGecko searches, plus trending and new Solana pools including Pump.fun (GeckoTerminal). Not vetted.`}
 /* swap one visible card for the next coin that is not on screen */
 function rotate(){
@@ -326,11 +334,13 @@ function rotate(){
   const left=strip.scrollLeft,right=left+strip.clientWidth,base=strip.offsetLeft;
   const seen=slots.map((id,i)=>({id,i,el:cards.get(id).el})).filter(x=>x.el.offsetLeft-base<right-40&&x.el.offsetLeft-base+x.el.offsetWidth>left+40&&x.el.getAttribute('aria-pressed')!=='true');
   if(!seen.length)return;
-  const out=seen[turn++*3%seen.length],k=cardFor(next);update(k,next);k.el.classList.add('pop');setTimeout(()=>k.el.classList.remove('pop'),900);
-  slots[out.i]=next.id;out.el.replaceWith(k.el);cards.delete(out.id)}
+  const out=seen[turn++*3%seen.length],k=cardFor(next);update(k,next);
+  slots[out.i]=next.id;cards.delete(out.id);
+  out.el.animate([{transform:'none',opacity:1},{transform:'translateY(-105%) scale(.9)',opacity:0}],{duration:320,easing:'ease-in',fill:'forwards'}).finished.then(()=>{
+    if(!out.el.isConnected)return;k.el.classList.add('pop');setTimeout(()=>k.el.classList.remove('pop'),900);out.el.replaceWith(k.el)})}
 /* hold still while someone is touching, scrolling or hovering, so a tap lands on the coin they chose */
 for(const ev of ['pointerdown','pointermove','scroll','focusin'])strip.addEventListener(ev,()=>{holdUntil=Date.now()+7000},{passive:true});
-async function loadHot(){try{const l=await C.hot();const first=!known.size;fresh_.clear();for(const x of l){if(!first&&!known.has(x.id))fresh_.add(x.id);known.add(x.id)}hotList=l;if(first){slots=[];for(const k of cards.values())k.el.remove();cards.clear()}renderTrend()}catch(e){}}
+async function loadHot(){try{const l=await C.hot();const first=!known.size;fresh_.clear();for(const x of l){if(!first&&!known.has(x.id))fresh_.add(x.id);known.add(x.id)}hotList=l;track(l.filter(x=>x.rank).map(x=>[x.id,x.rank]));if(first){slots=[];for(const k of cards.values())k.el.remove();cards.clear()}renderTrend()}catch(e){}}
 
 /* ---- shield ---- */
 let shieldSig='';
@@ -398,7 +408,7 @@ async function selectCoin(id){
   const cats=info_?info_.categories.slice(0,3):[];
   select(info_&&info_.mint?{type:'sol',mint:info_.mint,id,cats}:{type:'coin',id,cats})
 }
-async function loadTrend(){try{const t=await C.trending(q=>{if(!trend&&q.coins.length){trend=q;renderTrend()}});if(t&&t.coins.length){trend=t;renderTrend();renderStream()}}
+async function loadTrend(){try{const t=await C.trending(q=>{if(!trend&&q.coins.length){trend=q;renderTrend()}});if(t&&t.coins.length){track(t.coins.map((c,i)=>[c.id,i+1]));trend=t;renderTrend();renderStream()}}
   catch(e){if(trend){trend.stale=true;renderTrend()}else{trendMeta.textContent='Trending source busy · retrying';setTimeout(()=>live()&&loadTrend(),30000)}}}
 async function loadMicro(){try{const r=await C.micro();micros=r.list.map(x=>({...x,at:r.at}));renderStream()}catch(e){}}
 async function loadNews(){try{newsList=await C.news();renderStream()}catch(e){}}
@@ -449,8 +459,8 @@ if(!still)root.addEventListener('pointermove',e=>{const el=e.target.closest&&e.t
 /* ---- start when near the screen; pause when hidden or off screen ---- */
 function start(){
   if(started)return;started=true;
-  C.ready.then(()=>{trend=C.peekTrending();renderTrend();select(HOME);renderWatch();loadTrend();loadHot();loadNews();loadMicro();setInterval(rotate,6000);setInterval(()=>live()&&loadHot(),90000);setInterval(()=>live()&&loadMicro(),310000);
-    setInterval(()=>live()&&loadMarket(seq),30000);setInterval(()=>live()&&loadChart(seq),60000);setInterval(()=>live()&&loadTrades(seq),120000);
+  C.ready.then(()=>{trend=C.peekTrending();renderTrend();select(HOME);renderWatch();loadTrend();loadHot();loadNews();loadMicro();setInterval(rotate,4000);setInterval(()=>live()&&loadHot(),90000);setInterval(()=>live()&&loadMicro(),310000);
+    setInterval(()=>live()&&loadMarket(seq),30000);setInterval(()=>live()&&loadChart(seq),15000);setInterval(()=>live()&&loadTrades(seq),120000);
     setInterval(()=>live()&&loadSecurity(seq),200000);setInterval(()=>live()&&loadTrend(),130000);setInterval(()=>live()&&loadNews(),600000)})}
 /* begin loading with the page, so data is ready before the visitor scrolls here */
 start();
