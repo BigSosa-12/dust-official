@@ -35,8 +35,12 @@
 .do-metric span{display:block;font-size:11px;color:var(--mute)}
 .do-metric b{display:block;font:600 19px Sora,sans-serif;color:var(--champ);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .do-metric small{display:block;font-size:9px;letter-spacing:.06em;color:#6f685c}
-.do-metric.tick b{animation:tick 1.2s}
-@keyframes tick{0%{color:#fff;text-shadow:0 0 16px #ffe6a3}100%{text-shadow:none}}
+.do-metric b{position:relative;width:fit-content;max-width:100%}
+.do-metric b.rise{--f:#14f195;animation:num 5s forwards}.do-metric b.fall{--f:#ff4d66;animation:num 5s forwards}
+@keyframes num{0%{color:#fff;text-shadow:0 0 18px var(--f),0 0 4px #fff}8%{color:var(--f);text-shadow:0 0 16px var(--f)}14%{color:#fff}20%,80%{color:var(--f);text-shadow:0 0 10px var(--f)}100%{color:var(--champ);text-shadow:none}}
+.do-bolt{position:absolute;left:-6px;top:0;width:calc(100% + 12px);height:100%;overflow:visible;pointer-events:none;fill:none}
+.do-bolt path{stroke:#fff;stroke-width:1.6;stroke-dasharray:30 200;stroke-dashoffset:30;filter:drop-shadow(0 0 3px var(--f)) drop-shadow(0 0 7px var(--f));animation:bolt .8s linear 2 both}
+@keyframes bolt{to{stroke-dashoffset:-100}}
 .do-shell .up{color:#14d98a}.do-shell .down{color:#ff6378}
 .do-i{display:inline-grid;place-items:center;width:18px;height:18px;margin-left:6px;border-radius:50%;border:0;background:rgba(233,196,106,.16);color:var(--champ);font:600 10px Sora,sans-serif;cursor:pointer;vertical-align:middle}
 .do-learn[hidden]{display:none}
@@ -66,4 +70,4 @@
 .do-src{margin-top:24px}.do-src a{text-decoration:underline}
 @media(max-width:900px){.do-metrics,.do-wallet .do-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.do-radar,.do-stream,.do-shield{grid-template-columns:minmax(0,1fr)}.do-radar{gap:0}}
 @media(max-width:760px){.do-fresh{margin-left:0;width:100%}.do-shell{border-radius:22px}.do-go{padding:0 16px}}
-@media(prefers-reduced-motion:reduce){.do-metric.tick b{animation:none}}
+@media(prefers-reduced-motion:reduce){.do-bolt{display:none}.do-metric b.rise,.do-metric b.fall{animation:none;color:var(--f)}}

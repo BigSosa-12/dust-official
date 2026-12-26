@@ -56,12 +56,21 @@ fill(root,
 const chart=window.DustChart(chartBox);
 
 /* ---- state ---- */
-let mint=C.OFFICIAL,tf='15m',m=null,sec=null,seq=0,visible=false,timers=[],prevVals={},retried=0;
+let mint=C.OFFICIAL,tf='15m',m=null,sec=null,seq=0,visible=false,timers=[],prevVals={},retried=0,flashes={};
 const current=n=>n===seq;
 for(const k of Object.keys(C.TF))tfBar.append(h('button',{type:'button','data-tf':k,'aria-pressed':String(k===tf),onclick:()=>{tf=k;for(const b of tfBar.children)b.setAttribute('aria-pressed',String(b.dataset.tf===tf));chartMsg.hidden=true;loadChart(seq)}},k));
 
-function metric(key,label,value,src,learn,cls){const changed=prevVals[key]!==undefined&&prevVals[key]!==value;prevVals[key]=value;
-  return h('div',{class:'do-metric'+(changed?' tick':'')},h('span',{},label,learn?info(learn):null),h('b',{class:cls},value),h('small',{},value==='—'?'Unavailable':src||''))}
+/* green / red and a bolt only when a source reports a different number */
+const BOLT=1600,HOLD=5000,NS='http://www.w3.org/2000/svg';
+function bolt(){const s=document.createElementNS(NS,'svg'),p=document.createElementNS(NS,'path');s.setAttribute('viewBox','0 0 100 24');s.setAttribute('preserveAspectRatio','none');s.setAttribute('aria-hidden','true');s.setAttribute('class','do-bolt');
+  p.setAttribute('d','M0 14 L12 7 L19 16 L31 5 L40 18 L52 9 L60 15 L72 4 L81 17 L90 8 L100 12');p.setAttribute('pathLength','100');s.append(p);return s}
+function metric(key,label,value,src,learn,cls,raw){
+  const was=prevVals[key],now=Date.now();
+  if(typeof raw==='number'){if(was!==undefined&&raw!==was.raw&&value!==was.value)flashes[key]={dir:raw>was.raw?'rise':'fall',at:now};prevVals[key]={raw,value}}
+  const f=flashes[key],age_=f?now-f.at:HOLD,on=age_<HOLD;
+  const b=h('b',{class:[cls,on?f.dir:''].filter(Boolean).join(' ')},value);
+  if(on){b.style.animationDelay=-age_+'ms';if(age_<BOLT){const s=bolt();s.firstChild.style.animationDelay=-age_+'ms';b.append(s)}setTimeout(()=>{b.classList.remove('rise','fall');b.querySelector('svg')?.remove()},HOLD-age_)}
+  return h('div',{class:'do-metric'},h('span',{},label,learn?info(learn):null),b,h('small',{},value==='—'?'Unavailable':src||''))}
 function renderMarket(){
   if(!m){fill(head,h('b',{},'No market found'),h('span',{},short(mint)));fill(metrics);return}
   const official=mint===C.OFFICIAL,dusty=!official&&/dust/i.test(m.symbol+' '+m.name);
@@ -71,14 +80,14 @@ function renderMarket(){
     !official?h('button',{type:'button',class:'do-back',onclick:()=>select(C.OFFICIAL)},'Back to $DUST'):null);
   const src=m.src,curve=sec&&sec.curve;
   fill(metrics,
-    metric('price','Price',m.price===null?'—':chart.fmt(m.price),src.price,'price'),
-    metric('chg','24h change',pct(m.chg24),src.chg24,null,m.chg24>0?'up':m.chg24<0?'down':''),
-    metric('mcap','Market cap',usd(m.mcap),src.mcap,'mcap'),metric('fdv','FDV',usd(m.fdv),src.fdv,'fdv'),
-    metric('vol','24h volume',usd(m.vol24),src.vol24),metric('liq','Liquidity',usd(m.liq),src.liq,'liq'),
-    metric('holders','Holders',int(m.holders??(sec&&sec.holders)),m.holders!==null?src.holders:'RugCheck','holders'),
-    metric('tx','24h buys / sells',m.buys===null?'—':int(m.buys)+' / '+int(m.sells),src.buys),
+    metric('price','Price',m.price===null?'—':chart.fmt(m.price),src.price,'price','',m.price),
+    metric('chg','24h change',pct(m.chg24),src.chg24,null,m.chg24>0?'up':m.chg24<0?'down':'',m.chg24),
+    metric('mcap','Market cap',usd(m.mcap),src.mcap,'mcap','',m.mcap),metric('fdv','FDV',usd(m.fdv),src.fdv,'fdv','',m.fdv),
+    metric('vol','24h volume',usd(m.vol24),src.vol24,null,'',m.vol24),metric('liq','Liquidity',usd(m.liq),src.liq,'liq','',m.liq),
+    metric('holders','Holders',int(m.holders??(sec&&sec.holders)),m.holders!==null?src.holders:'RugCheck','holders','',m.holders),
+    metric('tx','24h buys / sells',m.buys===null?'—':int(m.buys)+' / '+int(m.sells),src.buys,null,'',m.buys===null?null:m.buys+m.sells),
     metric('age','Pool age',age(m.created),src.created),
-    m.onCurve?metric('curve','Bonding curve',curve===null||curve===undefined?'—':curve.toFixed(1)+'%','computed from RugCheck','curve'):null);
+    m.onCurve?metric('curve','Bonding curve',curve===null||curve===undefined?'—':curve.toFixed(1)+'%','computed from RugCheck','curve','',curve):null);
 }
 function ring(value,label,tone){const s=h('div',{class:'do-ring '+(tone||''),role:'img','aria-label':label+': '+(value===null?'no score':Math.round(value))});
   s.style.setProperty('--v',value===null?0:value);s.append(h('b',{},value===null?'—':String(Math.round(value))),h('small',{},label));return s}
@@ -128,7 +137,7 @@ async function loadMarket(n){
 }
 async function loadSecurity(n){try{const x=await C.security(mint);if(!current(n))return;sec=x}catch(e){if(!current(n))return;sec=null}renderMarket();renderRadar();renderShield()}
 async function select(next){
-  mint=next;input.value='';m=null;sec=null;prevVals={};const n=++seq;results.hidden=true;
+  mint=next;input.value='';m=null;sec=null;prevVals={};flashes={};const n=++seq;results.hidden=true;
   fill(head,h('b',{},'Loading…'),h('span',{},short(mint)));fill(metrics);fill(shieldBox,h('p',{class:'do-empty'},'Checking…'));
   for(const k of ['momentum','whale','holders'])fill(radar[k],h('p',{class:'do-empty'},'Loading…'));
   chart.set([],tf,mint+'?');chartMsg.hidden=false;chartMsg.textContent='Loading price history…';
