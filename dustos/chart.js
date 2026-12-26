@@ -97,7 +97,7 @@ function paint(t){
   if(hover){const i=Math.max(0,Math.min(v.n-1,Math.floor((hover.x-x(0)+slot/2)/slot))),d=v.list[i],px=x(i);
     g.shadowColor=GOLD;g.shadowBlur=10;g.fillStyle='rgba(255,240,190,.7)';g.fillRect(px,0,1,H-18);g.fillRect(0,hover.y,W-AX,1);g.shadowBlur=0;
     if(hover.y<PH){const p=geo.max-(hover.y-8)/(PH-14)*(geo.max-geo.min);if(p>0){g.fillStyle=GOLD;g.fillRect(W-AX+2,hover.y-8,AX-3,16);g.fillStyle='#000';g.fillText(sub(p),W-AX+5,hover.y)}}
-    tip.hidden=false;tip.textContent=`${stamp(d.t)}\nOpen ${sub(d.o)}  High ${sub(d.h)}\nLow ${sub(d.l)}  Close ${sub(d.c)}${hasV?'\nVolume $'+vol(d.v):''}`;
+    tip.hidden=moving;tip.textContent=W<600?`${stamp(d.t)}\nO ${sub(d.o)}  H ${sub(d.h)}\nL ${sub(d.l)}  C ${sub(d.c)}`:`${stamp(d.t)}\nOpen ${sub(d.o)}  High ${sub(d.h)}\nLow ${sub(d.l)}  Close ${sub(d.c)}${hasV?'\nVolume $'+vol(d.v):''}`;
     tip.style.left=(px>W/2?8:Math.max(8,W-AX-tip.offsetWidth-8))+'px'}else tip.hidden=true;
 }
 function loop(t){raf=requestAnimationFrame(loop);if(t-last<33)return;last=t;paint(t)}
@@ -111,14 +111,15 @@ const zoom=f=>{count*=f;clamp();redraw()};
 /* visible date range is separate from candle interval */
 const range=ms=>{if(!data.length)return;const cut=ms?data[data.length-1].t-ms:0;count=data.filter(c=>c.t>=cut).length;end=data.length;clamp();redraw()};
 cv.addEventListener('wheel',e=>{if(!data.length)return;e.preventDefault();zoom(e.deltaY>0?1.15:1/1.15)},{passive:false});
-const pts=new Map();let drag=null,pinch=null;
+const pts=new Map();let drag=null,pinch=null,moving=false;
 const pos=e=>{const r=cv.getBoundingClientRect();return {x:e.clientX-r.left,y:e.clientY-r.top}};
 cv.addEventListener('pointerdown',e=>{try{cv.setPointerCapture(e.pointerId)}catch(x){}pts.set(e.pointerId,pos(e));drag={x:pos(e).x,end};hover=pos(e);
+  moving=pts.size>1;
   if(pts.size===2){const [a,c]=[...pts.values()];pinch={d:Math.hypot(a.x-c.x,a.y-c.y),count};drag=null}paint(0)});
 cv.addEventListener('pointermove',e=>{const p=pos(e);if(pts.has(e.pointerId))pts.set(e.pointerId,p);
   if(pinch&&pts.size===2){const [a,c]=[...pts.values()];count=pinch.count*pinch.d/Math.max(20,Math.hypot(a.x-c.x,a.y-c.y));clamp();redraw();return}
-  hover=p;if(drag&&data.length>count&&geo){const n=Math.max(count,Math.min(data.length,Math.round(drag.end-(p.x-drag.x)/geo.slot)));if(n!==end){end=n;dirty=true}}paint(0)});
-const up=e=>{pts.delete(e.pointerId);drag=null;if(pts.size<2)pinch=null};
+  hover=p;if(drag&&Math.abs(p.x-drag.x)>8&&data.length>count)moving=true;if(drag&&data.length>count&&geo){const n=Math.max(count,Math.min(data.length,Math.round(drag.end-(p.x-drag.x)/geo.slot)));if(n!==end){end=n;dirty=true}}paint(0)});
+const up=e=>{pts.delete(e.pointerId);drag=null;if(pts.size<2)pinch=null;if(!pts.size){moving=false;if(e.pointerType==='touch'){hover=null;paint(0)}}};
 cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);cv.addEventListener('pointerleave',()=>{hover=null;paint(0)});
 return {set(list,newTf,id){const same=id===key&&newTf===tf,prev=data[data.length-1],atEnd=end>=data.length,now=list[list.length-1];
     morph=null;axis=same&&geo?{min:geo.min,max:geo.max}:null;

@@ -212,7 +212,7 @@ function poolCoins(r,isNew,from=0){const toks=tokenMap(r.data.included);return (
     dex=(((p.relationships.dex||{}).data)||{}).id||'',ch=a.price_change_percentage||{},price=num(a.base_token_price_usd),liq=num(a.reserve_in_usd),vol24=num(a.volume_usd&&a.volume_usd.h24);
   /* reference points: the price now and what it was 24h, 6h, 1h and 5m ago */
   const spark=[ch.h24,ch.h6,ch.h1,ch.m5,0].map(num).filter(v=>v!==null&&v>-100).map(v=>price/(1+v/100)).filter(v=>v>0);
-  return {id:'sol:'+mint,mint,symbol:t.symbol||String(a.name).split(' / ')[0],name:t.name||String(a.name).split(' / ')[0],image:safeImg(t.image_url),price,chg24:num(ch.h24),vol24,liq,spark,
+  return {id:'sol:'+mint,mint,symbol:t.symbol||String(a.name).split(' / ')[0],name:t.name||String(a.name).split(' / ')[0],image:safeImg(t.image_url),price,chg24:num(ch.h24),vol24,liq,spark,pool:a.address,dex,
     rank:isNew?null:from+at+1,updated:r.at,born:a.pool_created_at?Date.parse(a.pool_created_at):null,src:/pump/.test(dex)?'pump':isNew?'new':'sol'}})
   .filter(x=>x.price>0&&x.mint!==SOL&&x.mint!==USDC&&!/^(USDC|USDT|SOL|WSOL)$/i.test(x.symbol)&&x.liq>=3000&&x.vol24>=(isNew?3000:15000))}
 async function hot(){const u=`${GT}/networks/solana/`,get=q=>request(u+q,{ttl:75000,prio:3,save:false});

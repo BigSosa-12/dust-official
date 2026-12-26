@@ -264,3 +264,5 @@ box-shadow:0 24px 60px -28px rgba(242,207,114,.38),0 2px 10px rgba(0,0,0,.35),in
 @keyframes ringglow{50%{filter:drop-shadow(0 0 12px rgba(242,207,114,.85)) brightness(1.2)}}
 @keyframes changed{0%{background:rgba(242,207,114,.35);box-shadow:0 0 18px rgba(242,207,114,.7)}100%{background:transparent;box-shadow:none}}
 @keyframes burst{to{transform:scale(11);opacity:0;border-width:.3px}}
+
+@media (max-width:640px){.do-tip{top:4px;font-size:9px;line-height:1.4;padding:4px 7px;border-radius:8px;background:rgba(10,9,6,.72)}}

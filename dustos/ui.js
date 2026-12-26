@@ -113,7 +113,7 @@ const HOME={type:'coin',id:'solana',home:true};
 let solpool=store.get('solpool',{pool:'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE',dex:'orca'});
 let cur=HOME,micros=[],tf=store.get('tf','15m'),m=null,sec=null,candlesNow=null,tradeList=null,trend=null,newsList=[],seq=0,visible=false,started=false,retry=0,retryT=0;
 const cur_=n=>n===seq,live=()=>visible&&!document.hidden;
-const target=()=>cur.home&&solpool?{pool:solpool.pool}:cur.type==='coin'?{coin:cur.id}:{pool:(m&&m.pool)||(cur.mint===C.OFFICIAL?C.OFFICIAL_POOL:null)};
+const target=()=>cur.home&&solpool?{pool:solpool.pool}:cur.type==='coin'?{coin:cur.id}:{pool:cur.pool||(m&&m.pool)||(cur.mint===C.OFFICIAL?C.OFFICIAL_POOL:null)};
 
 /* ---- interval and range are separate controls ---- */
 const ALL_TF=Object.keys(C.TF);
@@ -302,11 +302,17 @@ function deck(){const by={pump:[],sol:[],new:[]};for(const x of hotList)by[x.src
   for(let i=0;lists.some(l=>i<l.length);i++)for(const l of lists)if(l[i])out.push(l[i]);return out}
 function cardFor(c){let k=cards.get(c.id);if(k)return k;
   const tag=h('small',{class:'tag t-'+c.src}),p=h('b',{class:'px'}),ch=h('span'),vol=h('small'),age=h('small'),line=h('div',{class:'line'});
-  const el=h('button',{type:'button',class:'do-coin',role:'listitem',onclick:()=>c.mint?select({type:'sol',mint:c.mint}):selectCoin(c.id)},
+  const el=h('button',{type:'button',class:'do-coin',role:'listitem',onclick:()=>pick(k.c)},
     h('span',{class:'who'},c.image?h('img',{src:c.image,alt:'',width:26,height:26,loading:'lazy',referrerpolicy:'no-referrer'}):null,h('span',{},h('b',{},c.symbol),h('small',{},c.name))),tag,p,ch,line,vol,age);
-  k={el,tag,p,ch,vol,age,line,raw:null,sp:'',sym:el.querySelector('.who b'),nm:el.querySelector('.who small')};cards.set(c.id,k);return k}
+  k={el,c,tag,p,ch,vol,age,line,raw:null,sp:'',sym:el.querySelector('.who b'),nm:el.querySelector('.who small')};cards.set(c.id,k);return k}
+function pick(c){
+  if(c.pool&&c.mint){const coin={kind:'sol',mint:c.mint,name:c.name,symbol:c.symbol,image:c.image,pool:c.pool,dex:c.dex,price:c.price,chg24:c.chg24,vol24:c.vol24,liq:c.liq,created:c.born,at:c.updated,stale:false,
+      mcap:null,fdv:null,chg1:null,volH1:null,buys:null,sells:null,buyers:null,sellers:null,traders:null,buyers15:null,buyers1h:null,pools:1,onCurve:/pump.?fun$/.test(c.dex||''),holders:null};
+    select({type:'sol',mint:c.mint,pool:c.pool,row:coin})}
+  else if(c.mint)select({type:'sol',mint:c.mint});else selectCoin(c.id);
+  root.querySelector('.do-chartrow').scrollIntoView({behavior:still?'auto':'smooth',block:'center'})}
 function update(k,c){
-  const isNew=fresh_.has(c.id);k.sym.textContent=c.symbol;k.nm.textContent=c.name;const mv=moves.get(c.id),recent=mv&&Date.now()-mv.at<120000;
+  k.c=c;const isNew=fresh_.has(c.id);k.sym.textContent=c.symbol;k.nm.textContent=c.name;const mv=moves.get(c.id),recent=mv&&Date.now()-mv.at<120000;
   fill(k.tag,(isNew?'New · ':'')+(c.rank?'#'+c.rank+' ':'')+SRC[c.src],recent?h('span',{class:'move '+(mv.d>0?'up':'down')},(mv.d>0?'▲':'▼')+Math.abs(mv.d)):null);k.el.classList.toggle('isnew',isNew);
   if(recent&&k.moved!==mv.at){k.moved=mv.at;k.el.classList.remove('moved-up','moved-down');void k.el.offsetWidth;k.el.classList.add(mv.d>0?'moved-up':'moved-down')}
   if(has(c.price)&&has(k.raw)&&k.raw>0&&Math.abs(c.price/k.raw-1)>=.02){k.el.classList.remove('zap');void k.el.offsetWidth;k.el.classList.add('zap')}
@@ -385,7 +391,7 @@ async function select(next){
   input.value='';results.hidden=true;tiles.clear();fill(metrics);
   root.querySelector('.do-shell').classList.remove('swap');void root.offsetWidth;root.querySelector('.do-shell').classList.add('swap');
   if(cur.type==='coin'){const r=trend&&trend.coins.find(c=>c.id===cur.id);if(r)m={...r,kind:'coin',at:trend.at,stale:trend.stale}}
-  else m=C.peekMarket(cur.mint);
+  else m=C.peekMarket(cur.mint)||cur.row||null;
   if(cur.home&&!m){const r=C.peekCoinRow(cur.id);if(r)m={...r,kind:'coin'}}
   renderHead();renderMarket();renderRadar();renderShield();paintTf();resetChart();
   for(const [id,c] of cards)c.el.setAttribute('aria-pressed',String(cur.id===id));
@@ -393,6 +399,7 @@ async function select(next){
   if(hadPool)loadChart(n);
   if(cur.home)loadSolPool(n);
   loadSecurity(n);await loadMarket(n);if(!cur_(n))return;
+  if(cur.type==='sol'&&cur.id&&!target().pool)return select({type:'coin',id:cur.id,cats:cur.cats});
   if(!hadPool){paintTf();loadChart(n)}
   loadTrades(n)
 }
