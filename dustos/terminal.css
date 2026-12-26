@@ -8,7 +8,7 @@
 .do-shell:after{content:"";position:absolute;inset:-50% -20%;z-index:-1;background:linear-gradient(112deg,transparent 42%,rgba(255,244,214,.055) 50%,transparent 58%);animation:sheen 11s ease-in-out infinite;pointer-events:none}
 @keyframes edge{to{left:100%}}
 @keyframes sheen{0%,100%{transform:translateX(-45%)}50%{transform:translateX(45%)}}
-.do-shell.swap>.do-chartwrap,.do-shell.swap>.do-metrics,.do-shell.swap>.do-token{animation:swap .55s ease}
+.do-shell.swap>.do-chartrow,.do-shell.swap>.do-metrics,.do-shell.swap>.do-token{animation:swap .55s ease}
 @keyframes swap{from{opacity:.15;transform:translateY(8px);filter:blur(5px)}to{opacity:1;transform:none;filter:none}}
 .do-shell h3{font:400 12px Michroma,sans-serif;letter-spacing:.2em;text-transform:uppercase;color:var(--champ);margin:0 0 12px}
 .do-shell h4{font:400 10px Michroma,sans-serif;letter-spacing:.18em;text-transform:uppercase;color:#a89d85;margin:16px 0 4px}
@@ -189,3 +189,18 @@ box-shadow:0 24px 60px -28px rgba(242,207,114,.38),0 2px 10px rgba(0,0,0,.35),in
 @media (prefers-reduced-motion:reduce){#terminal *,#terminal *:before,#terminal *:after{animation:none!important;transition:none!important}.do-travel,.do-shell:before{display:none}}
 .do-jump{display:inline-flex;flex-wrap:wrap;gap:8px}
 .do-dustbtn{color:var(--au)}
+
+/* chart with the official $DUST link buttons stacked down its side */
+.do-chartrow{display:grid;grid-template-columns:minmax(0,1fr) 112px;gap:10px;align-items:start}
+.do-rail{position:relative;display:flex;flex-direction:column;gap:9px}
+.do-rail span{font:600 11px Michroma,sans-serif;color:var(--mute);text-align:center;letter-spacing:.08em}
+.do-rail a{display:flex;align-items:center;justify-content:center;min-height:56px;padding:6px 4px;border-radius:14px;font:600 12px/1.25 Sora,sans-serif;text-align:center;text-decoration:none;color:#fff;
+  background:linear-gradient(180deg,var(--c1),var(--c2));border:1px solid rgba(255,255,255,.28);box-shadow:0 4px 0 var(--c3),0 8px 18px -8px var(--c1),inset 0 1px 0 rgba(255,255,255,.35);text-shadow:0 1px 2px rgba(0,0,0,.5);transition:transform .12s,box-shadow .12s,filter .12s}
+.do-rail a:hover{filter:brightness(1.12)}
+.do-rail a:active{transform:translateY(3px);box-shadow:0 1px 0 var(--c3),inset 0 1px 0 rgba(255,255,255,.35)}
+.do-rail .r-pump{--c1:#22b35e;--c2:#127a3d;--c3:#0a4d26}
+.do-rail .r-dex{--c1:#e5484d;--c2:#b02a30;--c3:#6e171b}
+.do-rail .r-gmgn{--c1:#9056e8;--c2:#6532b4;--c3:#3f1d75}
+.do-rail .r-scan{--c1:#e8801f;--c2:#b35a0a;--c3:#6f3704}
+.do-rail .r-rug{--c1:#2f7de0;--c2:#1c55a8;--c3:#10336a}
+@media (max-width:560px){.do-chartrow{grid-template-columns:minmax(0,1fr) 68px;gap:6px}.do-rail a{font-size:10.5px;min-height:52px;overflow-wrap:anywhere}}

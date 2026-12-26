@@ -84,14 +84,17 @@ const wInput=h('input',{class:'do-input',placeholder:'Paste a public wallet addr
 const rInput=h('input',{class:'do-input',type:'password',placeholder:'https:// your own Solana RPC URL',autocomplete:'off',spellcheck:'false','aria-label':'Your own Solana RPC endpoint (optional)'});
 const wOut=h('div',{class:'do-wallet','aria-live':'polite'}),watchBox=h('div',{class:'do-watch'});
 const sources=h('p',{class:'do-note do-src'},ext('https://www.coingecko.com','Data provided by CoinGecko'),' · ',ext('https://www.geckoterminal.com','On-chain data powered by GeckoTerminal'),' · ',ext('https://rugcheck.xyz','RugCheck'),' · Solana public RPC · solana.com. Read-only. Not financial advice.');
+const rail=h('nav',{class:'do-rail','aria-label':'Official $DUST links'},h('span',{},'$DUST'),
+  [['pump','Pump.fun','https://pump.fun/coin/'],['dex','DEX Screener','https://dexscreener.com/solana/'],['gmgn','GMGN','https://gmgn.ai/sol/token/'],['scan','Solscan','https://solscan.io/token/'],['rug','RugCheck','https://rugcheck.xyz/tokens/']]
+    .map(([k,label,base])=>h('a',{class:'r-'+k,href:base+C.OFFICIAL,target:'_blank',rel:'noopener'},label)));
 const zone=(title,id,...kids)=>h('section',{class:'do-zone'},h('h3',{},title,id?info(id):null),...kids);
 fill(root,
   h('p',{class:'kicker'},'DUST OS'),h('h2',{},'DUST Intelligence'),
   h('div',{class:'do-shell'},...[1,2,3].map(i=>h('i',{class:'do-smoke s'+i,'aria-hidden':'true'})),
     h('div',{class:'do-trend'},h('div',{class:'do-trendhead'},h('h3',{},h('i',{class:'do-live'}),'Top 10 trending'),trendMeta),strip),
     form,head,
-    h('div',{class:'do-chartwrap'},h('div',{class:'do-bar'},tfBar,rangeBar,h('div',{class:'do-zoom'},h('button',{type:'button','aria-label':'Zoom in',onclick:()=>chart.zoom(1/1.3)},'+'),h('button',{type:'button','aria-label':'Zoom out',onclick:()=>chart.zoom(1.3)},'−'))),
-      h('div',{class:'do-stage'},chartBox,loader,embed),status,chartNote),
+    h('div',{class:'do-chartrow'},h('div',{class:'do-chartwrap'},h('div',{class:'do-bar'},tfBar,rangeBar,h('div',{class:'do-zoom'},h('button',{type:'button','aria-label':'Zoom in',onclick:()=>chart.zoom(1/1.3)},'+'),h('button',{type:'button','aria-label':'Zoom out',onclick:()=>chart.zoom(1.3)},'−'))),
+      h('div',{class:'do-stage'},chartBox,loader,embed),status,chartNote),rail),
     metrics,
     zone('Intelligence Radar','radar',meters,narrBox,facts,walletsBox,stream),
     zone('DUST Shield','shield',shieldBox),
@@ -107,7 +110,7 @@ const chart=window.DustChart(chartBox);
 const OFFICIAL={type:'sol',mint:C.OFFICIAL};
 /* the terminal opens on Solana; $DUST is one tap away */
 const HOME={type:'coin',id:'solana',home:true};
-let solpool=store.get('solpool',null);
+let solpool=store.get('solpool',{pool:'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE',dex:'orca'});
 let cur=HOME,micros=[],tf=store.get('tf','15m'),m=null,sec=null,candlesNow=null,tradeList=null,trend=null,newsList=[],seq=0,visible=false,started=false,retry=0,retryT=0;
 const cur_=n=>n===seq,live=()=>visible&&!document.hidden;
 const target=()=>cur.home&&solpool?{pool:solpool.pool}:cur.type==='coin'?{coin:cur.id}:{pool:(m&&m.pool)||(cur.mint===C.OFFICIAL?C.OFFICIAL_POOL:null)};
@@ -139,11 +142,15 @@ async function loadChart(n){
   if(!t.coin&&!t.pool){showLoading('No pool found for this token, so there is no price history.');return}
   try{const r=await C.candles(t,want);if(!cur_(n)||want!==tf)return;
     if(!r.list.length){if(!candlesNow)showLoading('No trades recorded for this interval yet.');return}
-    showCandles(r);if(r.stale)again(n);else retry=0}
+    showCandles(r);if(r.stale)again(n);else{retry=0;prefetch(n,t)}}
   catch(e){if(!cur_(n)||want!==tf)return;
     if(candlesNow){status.className='do-status stale';status.textContent='Source busy · keeping the last chart · retrying'}else{showLoading('The data source is busy. Retrying automatically…');fallback()}
     again(n)}
 }
+/* fetch the other intervals quietly so a tap paints at once */
+let warmed='';
+function prefetch(n,t){const id=n+':'+(t.pool||t.coin);if(warmed===id)return;warmed=id;
+  for(const k of ['15m','1H','5m','4H','1D','1m','30m'])if(k!==tf&&C.supported(t).includes(k)&&!(t.coin?['1m','5m','15m']:['30m']).includes(k))C.candles(t,k,8).catch(()=>{})}
 function again(n){clearTimeout(retryT);retryT=setTimeout(()=>cur_(n)&&loadChart(n),Math.min(60000,6000*2**retry++))}
 
 /* ---- metrics: persistent tiles so numbers can move ---- */
@@ -290,9 +297,9 @@ function renderTrend(){
       k={el,rank,p,ch,vol,fresh,line,raw:null,sp:''};cards.set(c.id,k)}
     k.rank.textContent='#'+(i+1);k.ch.className='chg '+tone(c.chg24);k.ch.textContent=arrow(c.chg24)+' '+pct(c.chg24);
     k.el.classList.toggle('pos',c.chg24>0);k.el.classList.toggle('neg',c.chg24<0);k.el.setAttribute('aria-pressed',String(cur.id===c.id));
-    k.vol.textContent='Vol '+usd(c.vol24);k.fresh.textContent=ago(c.updated);
+    k.vol.textContent='Vol '+usd(c.vol24);k.fresh.textContent=ago(c.updated);k.vol.hidden=!has(c.vol24);
     if(!has(c.price))k.p.textContent='—';else if(k.raw===null)k.p.textContent=price(c.price);else if(c.price!==k.raw){tween(k.p,k.raw,c.price,price);energy(k.el,c.price>k.raw)}k.raw=c.price;
-    const sig=c.spark.length+':'+c.spark[c.spark.length-1];if(sig!==k.sp){k.sp=sig;fill(k.line,spark(c.spark,{color:c.spark[c.spark.length-1]>=c.spark[0]?'#14f195':'#ff3d5a'}))}
+    const sig=c.spark.length+':'+c.spark[c.spark.length-1];if(c.spark.length>1&&sig!==k.sp){k.sp=sig;fill(k.line,spark(c.spark,{color:c.spark[c.spark.length-1]>=c.spark[0]?'#14f195':'#ff3d5a'}))}
     if(strip.children[i]!==k.el)strip.insertBefore(k.el,strip.children[i]||null)})
 }
 
@@ -362,7 +369,7 @@ async function selectCoin(id){
   const cats=info_?info_.categories.slice(0,3):[];
   select(info_&&info_.mint?{type:'sol',mint:info_.mint,id,cats}:{type:'coin',id,cats})
 }
-async function loadTrend(){try{const t=await C.trending();if(t&&t.coins.length){trend=t;renderTrend();renderStream()}}
+async function loadTrend(){try{const t=await C.trending(q=>{if(!trend&&q.coins.length){trend=q;renderTrend()}});if(t&&t.coins.length){trend=t;renderTrend();renderStream()}}
   catch(e){if(trend){trend.stale=true;renderTrend()}else{trendMeta.textContent='Trending source busy · retrying';setTimeout(()=>live()&&loadTrend(),30000)}}}
 async function loadMicro(){try{const r=await C.micro();micros=r.list.map(x=>({...x,at:r.at}));renderStream()}catch(e){}}
 async function loadNews(){try{newsList=await C.news();renderStream()}catch(e){}}
@@ -416,5 +423,7 @@ function start(){
   C.ready.then(()=>{trend=C.peekTrending();renderTrend();select(HOME);renderWatch();loadTrend();loadNews();loadMicro();setInterval(()=>live()&&loadMicro(),310000);
     setInterval(()=>live()&&loadMarket(seq),30000);setInterval(()=>live()&&loadChart(seq),60000);setInterval(()=>live()&&loadTrades(seq),120000);
     setInterval(()=>live()&&loadSecurity(seq),200000);setInterval(()=>live()&&loadTrend(),130000);setInterval(()=>live()&&loadNews(),600000)})}
+/* begin loading with the page, so data is ready before the visitor scrolls here */
+start();
 new IntersectionObserver(es=>{visible=es[0].isIntersecting;root.classList.toggle('idle',!visible);if(visible)start()},{rootMargin:'500px'}).observe(root);
 })();

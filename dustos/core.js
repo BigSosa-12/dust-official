@@ -31,27 +31,30 @@ async function persist(k,entry){if(!db||!key)return;try{
   const iv=crypto.getRandomValues(new Uint8Array(12)),body=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(entry.data)));
   db.transaction('r','readwrite').objectStore('r').put({at:entry.at,iv,body},k)}catch(e){}}
 
-/* ---- scheduler: one queue per host, priority order, dedupe, backoff, stale fallback ---- */
-const GAP={'api.geckoterminal.com':3500,'api.coingecko.com':4500,'api.rugcheck.xyz':700,'solana-rpc.publicnode.com':350,'solana.com':1000};
-const lanes={},inflight=new Map();
-function enqueue(host,prio,job){const l=lanes[host]||(lanes[host]={q:[],busy:false,next:0,fails:0});
-  return new Promise((ok,no)=>{l.q.push({prio,job,ok,no});l.q.sort((a,b)=>a.prio-b.prio);pump(host)})}
-async function pump(host){const l=lanes[host];if(l.busy||!l.q.length)return;l.busy=true;
-  const wait=l.next-Date.now();if(wait>0)await new Promise(r=>setTimeout(r,wait));
-  const item=l.q.shift();l.next=Date.now()+(GAP[host]||500);
-  try{item.ok(await item.job());l.fails=0}
-  catch(e){if(!/HTTP 4(00|04)/.test(e.message)){l.fails++;l.next=Date.now()+Math.min(60000,4000*2**(l.fails-1))}item.no(e)}
-  l.busy=false;pump(host)}
+/* ---- scheduler: per host, short bursts then the free limit, priority order, dedupe, backoff, stale fallback ---- */
+const RATE={'api.geckoterminal.com':[2500,5],'api.coingecko.com':[4000,4],'api.rugcheck.xyz':[700,2],'solana-rpc.publicnode.com':[350,3],'solana.com':[1000,1]};
+const BACKGROUND=7;/* prefetches only run while there is spare allowance for taps */
+const lanes={},inflight=new Map(),queued=new Map();
+function enqueue(host,prio,job,k){const [,burst]=RATE[host]||[500,2],l=lanes[host]||(lanes[host]={q:[],tokens:burst,t:Date.now(),hold:0,fails:0,timer:0});
+  return new Promise((ok,no)=>{const item={prio,job,ok,no,host,k};l.q.push(item);queued.set(k,item);pump(host)})}
+function bump(k,prio){const item=queued.get(k);if(item&&prio<item.prio){item.prio=prio;pump(item.host)}}
+function pump(host){const l=lanes[host],[gap,burst]=RATE[host]||[500,2],now=Date.now();clearTimeout(l.timer);
+  l.tokens=Math.min(burst,l.tokens+(now-l.t)/gap);l.t=now;l.q.sort((a,b)=>a.prio-b.prio);
+  while(l.q.length&&now>=l.hold){const need=l.q[0].prio>=BACKGROUND?Math.min(3,burst):1;
+    if(l.tokens<need)break;
+    const item=l.q.shift();queued.delete(item.k);l.tokens--;
+    item.job().then(v=>{l.fails=0;item.ok(v)},e=>{if(!/HTTP 4(00|04)/.test(e.message)){l.fails++;l.hold=Date.now()+Math.min(60000,4000*2**(l.fails-1));l.tokens=0;pump(host)}item.no(e)})}
+  if(l.q.length){const need=l.q[0].prio>=BACKGROUND?Math.min(3,burst):1;l.timer=setTimeout(()=>pump(host),Math.max(60,l.hold-now,(need-l.tokens)*gap))}}
 async function request(url,{ttl=30000,prio=3,text=false,body,save=true}={}){
   await ready;
   const k=url+(body||''),hit=cache.get(k);
   if(hit&&Date.now()-hit.at<ttl)return {...hit,stale:false};
-  if(inflight.has(k))return inflight.get(k);
+  if(inflight.has(k)){bump(k,prio);return inflight.get(k)}
   const host=new URL(url).host;
   const p=enqueue(host,prio,async()=>{
       const r=await fetch(url,{signal:AbortSignal.timeout(12000),...(body?{method:'POST',headers:{'content-type':'application/json'},body}:{})});
       if(!r.ok)throw new Error('HTTP '+r.status);
-      return {data:text?await r.text():await r.json(),at:Date.now(),stale:false}})
+      return {data:text?await r.text():await r.json(),at:Date.now(),stale:false}},k)
     .then(out=>{cache.set(k,out);if(cache.size>90)cache.delete(cache.keys().next().value);if(save&&!body)persist(k,out);return out})
     .catch(e=>{if(hit&&Date.now()-hit.at<DAY)return {...hit,stale:true};throw e})
     .finally(()=>inflight.delete(k));
@@ -110,7 +113,7 @@ function parseCandles(target,tf,r){
     if(TF[tf]>native)list=aggregate(list,TF[tf])}
   else list=clean((r.data.data.attributes.ohlcv_list||[]).map(c=>({t:c[0]*1000,o:+c[1],h:+c[2],l:+c[3],c:+c[4],v:+c[5]})));
   return {list,at:r.at,stale:r.stale}}
-const candles=async(target,tf)=>parseCandles(target,tf,await request(candleUrl(target,tf),{ttl:TF[tf]<900?30000:60000,prio:0}));
+const candles=async(target,tf,prio=0)=>parseCandles(target,tf,await request(candleUrl(target,tf),{ttl:TF[tf]<900?30000:60000,prio}));
 const peekCandles=(target,tf)=>parseCandles(target,tf,peek(candleUrl(target,tf)));
 async function trades(pool,mint){const r=await request(`${GT}/networks/solana/pools/${pool}/trades`,{ttl:60000,prio:4});
   return {list:(r.data.data||[]).map(d=>d.attributes).map(a=>({at:Date.parse(a.block_timestamp),usd:+a.volume_in_usd,
@@ -127,7 +130,13 @@ function parseTrending(t,m){if(!t||!m)return null;const by=new Map((m.data||[]).
   return {coins:trendIds(t).map(id=>by.get(id)).filter(Boolean),
     categories:(t.data.categories||[]).slice(0,6).map(c=>({name:c.name,chg:num(c.data&&c.data.market_cap_change_percentage_24h&&c.data.market_cap_change_percentage_24h.usd)})),
     at:m.at,stale:m.stale||t.stale}}
-async function trending(){const t=await request(TRENDING,{ttl:300000,prio:2});return parseTrending(t,await request(marketsUrl(trendIds(t)),{ttl:100000,prio:2}))}
+/* the trending list already carries price and 24h change: paint it first, then add volume and 7-day lines */
+const money=v=>typeof v==='string'?num(v.replace(/[$,]/g,'')):num(v);
+function quickTrending(t){return {coins:(t.data.coins||[]).slice(0,10).map(({item:c})=>{const d=c.data||{};return {id:c.id,name:c.name,symbol:String(c.symbol).toUpperCase(),image:safeImg(c.small),
+    price:money(d.price),chg24:num(d.price_change_percentage_24h&&d.price_change_percentage_24h.usd),chg1:null,vol24:money(d.total_volume),mcap:money(d.market_cap),fdv:null,high:null,low:null,rank:num(c.market_cap_rank),spark:[],updated:t.at}}),
+  categories:(t.data.categories||[]).slice(0,6).map(c=>({name:c.name,chg:num(c.data&&c.data.market_cap_change_percentage_24h&&c.data.market_cap_change_percentage_24h.usd)})),at:t.at,stale:t.stale}}
+async function trending(early){const t=await request(TRENDING,{ttl:300000,prio:0});if(early)early(quickTrending(t));
+  return parseTrending(t,await request(marketsUrl(trendIds(t)),{ttl:100000,prio:1}))}
 const peekTrending=()=>{const t=peek(TRENDING);return t?parseTrending(t,peek(marketsUrl(trendIds(t)))):null};
 const peekCoinRow=id=>{const r=peek(marketsUrl([id])),c=r&&(r.data||[])[0];return c?{...row(c),at:r.at,stale:true}:null};
 async function coinRow(id){const r=await request(marketsUrl([id]),{ttl:60000,prio:1});const c=(r.data||[])[0];return c?{...row(c),at:r.at,stale:r.stale}:null}
