@@ -113,7 +113,7 @@ function parseCandles(target,tf,r){
     if(TF[tf]>native)list=aggregate(list,TF[tf])}
   else list=clean((r.data.data.attributes.ohlcv_list||[]).map(c=>({t:c[0]*1000,o:+c[1],h:+c[2],l:+c[3],c:+c[4],v:+c[5]})));
   return {list,at:r.at,stale:r.stale}}
-const candles=async(target,tf,prio=0)=>parseCandles(target,tf,await request(candleUrl(target,tf),{ttl:TF[tf]<900?14000:prio?60000:20000,prio}));
+const candles=async(target,tf,prio=0)=>parseCandles(target,tf,await request(candleUrl(target,tf),{ttl:TF[tf]<900?14000:60000,prio}));
 const peekCandles=(target,tf)=>parseCandles(target,tf,peek(candleUrl(target,tf)));
 async function trades(pool,mint){const r=await request(`${GT}/networks/solana/pools/${pool}/trades`,{ttl:60000,prio:4});
   return {list:(r.data.data||[]).map(d=>d.attributes).map(a=>({at:Date.parse(a.block_timestamp),usd:+a.volume_in_usd,
