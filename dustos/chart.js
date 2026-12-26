@@ -46,8 +46,13 @@ function layer(){
   const avg=n=>{const pts=[];for(let i=Math.max(n-1,v.s);i<v.s+v.n;i++){let s=0;for(let k=i-n+1;k<=i;k++)s+=data[k].c;pts.push([x(i-v.s),y(s/n)])}return pts};
   const vw=[];if(hasV){let pv=0,vv=0;data.slice(0,v.s+v.n).forEach((c,i)=>{pv+=(c.h+c.l+c.c)/3*c.v;vv+=c.v;if(i>=v.s&&vv)vw.push([x(i-v.s),y(pv/vv)])})}
   b.save();b.beginPath();b.rect(0,0,W-AX,PH);b.clip();
-  line(b,vw,BLUE,1.3,8);if(data.length>=9)line(b,avg(9),GOLD,1.8,10);if(data.length>=21)line(b,avg(21),'#b98cff',1.3,8);b.restore();
-  geo.path=data.length>=9&&avg(9).length>2?avg(9):closes;
+  line(b,vw,BLUE,1.3,8);if(data.length>=9)line(b,avg(9),GOLD,1.8,10);if(data.length>=21)line(b,avg(21),'#b98cff',1.3,8);
+  /* short histories: a line through the real closes, and each candle's midpoint, in place of the averages */
+  const mid=v.list.map((c,i)=>[x(i),y((c.h+c.l)/2)]);
+  if(data.length<9)line(b,closes,GOLD,1.8,10);if(data.length<21)line(b,mid,'#b98cff',1.3,8);
+  b.restore();
+  geo.flows=[[data.length>=9?null:closes,'255,240,180'],[vw,'56,198,255'],[data.length>=21?avg(21):mid,'185,140,255']].filter(f=>f[0]&&f[0].length>1);
+  geo.path=data.length>=9&&avg(9).length>1?avg(9):closes;
   /* highest and lowest point in view */
   b.fillStyle='#f6e3b0';b.font='9px ui-monospace,monospace';b.textAlign='center';
   const hiI=v.list.findIndex(c=>c.h===hi),loI=v.list.findIndex(c=>c.l===lo),lab=(t,i,yy)=>{const half=b.measureText(t).width/2;b.fillText(t,Math.max(half,Math.min(x(i),W-AX-half)),yy)};
@@ -55,7 +60,7 @@ function layer(){
 }
 function paint(t){
   if(!W)return;if(dirty)layer();g.setTransform(1,0,0,1,0,0);g.clearRect(0,0,cv.width,cv.height);if(!geo)return;
-  const {v,x,y,slot,PH,path,hasV}=geo;
+  const {v,x,y,slot,PH,path,hasV,flows}=geo;
   const grow=still||!born||!t?1:Math.min(1,(t-born)/650);
   if(grow<1){const w=Math.ceil(cv.width*(1-Math.pow(1-grow,3)));g.drawImage(base,0,0,w,cv.height,0,0,w,cv.height)}else g.drawImage(base,0,0);
   g.setTransform(D,0,0,D,0,0);g.font='10px ui-monospace,monospace';g.textBaseline='middle';
@@ -65,8 +70,13 @@ function paint(t){
     g.fillStyle=sw;g.fillRect(Math.max(0,sx-90),0,Math.max(0,Math.min(90,W-AX-sx+90)),H-18);
     for(let i=0;i<14;i++){const px=((i*97.3+t/(60+i*5))%(W-AX)),py=PH-((t/(28+i*3)+i*53)%PH);g.globalAlpha=.18+.3*Math.abs(Math.sin(t/900+i));g.fillStyle=GOLD;g.fillRect(px,py,1.6,1.6)}
     g.globalAlpha=1;
-    if(path&&path.length>2){for(let k=0;k<2;k++){const f=((t/4200+k*.5)%1)*(path.length-1),i=Math.floor(f),a=path[i],c=path[i+1]||a,q=f-i,px=a[0]+(c[0]-a[0])*q,py=a[1]+(c[1]-a[1])*q;
-      const r=g.createRadialGradient(px,py,0,px,py,16);r.addColorStop(0,'rgba(255,240,180,.95)');r.addColorStop(1,'rgba(242,207,114,0)');g.fillStyle=r;g.fillRect(px-16,py-16,32,32)}}
+    const dot=(px,py,rgb,size)=>{const r=g.createRadialGradient(px,py,0,px,py,size);r.addColorStop(0,`rgba(${rgb},.95)`);r.addColorStop(1,`rgba(${rgb},0)`);g.fillStyle=r;g.fillRect(px-size,py-size,size*2,size*2)};
+    const run=(pts,rgb,speed,shift,size)=>{if(!pts||pts.length<2)return;const f=((t/speed+shift)%1)*(pts.length-1),i=Math.floor(f),a=pts[i],c=pts[i+1]||a,q=f-i;dot(a[0]+(c[0]-a[0])*q,a[1]+(c[1]-a[1])*q,rgb,size)};
+    g.save();g.beginPath();g.rect(0,0,W-AX,PH);g.clip();
+    run(path,'255,240,180',4200,0,16);run(path,'255,240,180',4200,.5,16);
+    flows.forEach(([pts,rgb],n)=>{run(pts,rgb,3400+n*700,n*.33,13)});g.restore();
+    /* light running along the current price, so even a single candle stays alive */
+    const py=y(v.list[v.n-1].c),w=W-AX;dot((t/9)%w,py,'255,240,180',12);dot(w-(t/13)%w,py,'56,198,255',10);
   }
   const c=v.list[v.n-1],yy=y(c.c),col=c.c>=c.o?UP:DN,atEnd=v.s+v.n===data.length;
   g.setLineDash([2,5]);line(g,[[0,yy],[W-AX,yy]],col,1);g.setLineDash([]);

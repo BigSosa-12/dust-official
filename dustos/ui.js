@@ -129,11 +129,16 @@ function setTf(k){tf=k;store.set('tf',k);for(const b of rangeBar.children)b.setA
 function showLoading(text){loader.hidden=false;loader.lastChild.textContent=text}
 function showCandles(r){candlesNow=r.list;chart.set(r.list,tf,(cur.mint||cur.id));loader.hidden=true;embed.hidden=true;fill(embed);
   status.className='do-status'+(r.stale?' stale':'');status.textContent=r.stale?`Saved chart from ${clock(r.at)} · checking for new data`:`Live source · updated ${clock(r.at)}`;
-  chartNote.textContent=r.list.length?`${r.list.length} real ${tf} candle${r.list.length>1?'s':''}. Periods with no trades are not drawn. ${r.list.length>=9?'Gold: 9-candle average. ':''}${r.list.length>=21?'Violet: 21-candle average. ':''}${r.list[0].v!==null?'Blue: VWAP of loaded candles. ':'No volume bars: the coin feed does not include them. '}${cur.home&&solpool?`Candles: the SOL/USDC pool on ${solpool.dex} (GeckoTerminal). Price and market cap: CoinGecko. `:''}Moving light is decoration.`:'';
+  chartNote.textContent=r.list.length?`${r.list.length} real ${tf} candle${r.list.length>1?'s':''}. Periods with no trades are not drawn. ${r.list.length>=9?'Gold: 9-candle average. ':r.list.length>1?'Gold: line through closing prices. ':''}${r.list.length>=21?'Violet: 21-candle average. ':r.list.length>1?'Violet: candle midpoints. ':''}${r.list[0].v!==null?'Blue: VWAP of loaded candles. ':'No volume bars: the coin feed does not include them. '}${cur.home&&solpool?`Candles: the SOL/USDC pool on ${solpool.dex} (GeckoTerminal). Price and market cap: CoinGecko. `:''}Moving light is decoration.`:'';
   renderVisuals()}
 function resetChart(){candlesNow=null;chart.set([],tf,'');chartNote.textContent='';status.textContent='';embed.hidden=true;fill(embed);
   const saved=target().pool||target().coin?C.peekCandles(target(),tf):null;
-  if(saved&&saved.list.length)showCandles(saved);else showLoading('Loading real price history…')}
+  if(saved&&saved.list.length)return showCandles(saved);
+  const built=fromFiner(tf);if(built){showCandles(built);status.textContent='Built from shorter candles · loading the full history'}else showLoading('Loading real price history…')}
+function fromFiner(want){const t=target();if(!t.pool&&!t.coin)return null;
+  for(const k of ['1H','30m','15m','5m','1m']){if(C.TF[k]>=C.TF[want]||!C.supported(t).includes(k))continue;
+    const s=C.peekCandles(t,k);if(s&&s.list.length)return {...s,list:C.aggregate(s.list,C.TF[want])}}
+  return null}
 function fallback(){const t=target();if(!t.pool||!embed.hidden)return;
   fill(embed,h('iframe',{title:'GeckoTerminal price chart',src:`https://www.geckoterminal.com/solana/pools/${encodeURIComponent(t.pool)}?embed=1&info=0&swaps=0`,loading:'lazy',sandbox:'allow-scripts allow-same-origin allow-popups',referrerpolicy:'no-referrer'}));
   embed.hidden=false;loader.hidden=true;status.className='do-status stale';status.textContent='Showing GeckoTerminal’s own embedded chart while our data feed recovers'}
@@ -284,24 +289,48 @@ function renderStream(){
 }
 
 /* ---- trending strip ---- */
-const cards=new Map();
+/* The strip holds ten cards and swaps one every few seconds for the next coin in the live lists.
+   Every card says which list it came from; "New" marks only coins that have just entered a list. */
+const cards=new Map(),SLOTS=10,SRC={cg:'Searched on CoinGecko',pump:'Pump.fun pool',sol:'Trending on Solana',new:'New pool'};
+let hotList=[],slots=[],cursor=0,turn=0,holdUntil=0;
+const known=new Set(),fresh_=new Set();
+function deck(){const by={pump:[],sol:[],new:[]};for(const x of hotList)by[x.src].push(x);
+  const lists=[(trend?trend.coins:[]).map(c=>({...c,src:'cg'})),by.pump,by.sol,by.new],out=[];
+  for(let i=0;lists.some(l=>i<l.length);i++)for(const l of lists)if(l[i])out.push(l[i]);return out}
+function cardFor(c){let k=cards.get(c.id);if(k)return k;
+  const tag=h('small',{class:'tag t-'+c.src}),p=h('b',{class:'px'}),ch=h('span'),vol=h('small'),age=h('small'),line=h('div',{class:'line'});
+  const el=h('button',{type:'button',class:'do-coin',role:'listitem',onclick:()=>c.mint?select({type:'sol',mint:c.mint}):selectCoin(c.id)},
+    h('span',{class:'who'},c.image?h('img',{src:c.image,alt:'',width:26,height:26,loading:'lazy',referrerpolicy:'no-referrer'}):null,h('span',{},h('b',{},c.symbol),h('small',{},c.name))),tag,p,ch,line,vol,age);
+  k={el,tag,p,ch,vol,age,line,raw:null,sp:'',sym:el.querySelector('.who b'),nm:el.querySelector('.who small')};cards.set(c.id,k);return k}
+function update(k,c){
+  const isNew=fresh_.has(c.id);k.sym.textContent=c.symbol;k.nm.textContent=c.name;k.tag.textContent=(isNew?'New · ':'')+SRC[c.src];k.el.classList.toggle('isnew',isNew);
+  k.ch.className='chg '+tone(c.chg24);k.ch.textContent=arrow(c.chg24)+' '+pct(c.chg24)+' 24h';
+  k.el.classList.toggle('pos',c.chg24>0);k.el.classList.toggle('neg',c.chg24<0);k.el.setAttribute('aria-pressed',String(cur.id===c.id||cur.mint===c.mint&&!!c.mint));
+  k.vol.textContent='Vol '+usd(c.vol24);k.vol.hidden=!has(c.vol24);k.age.textContent=c.born?'Pool '+ago(c.born):ago(c.updated);
+  if(!has(c.price))k.p.textContent='—';else if(k.raw===null)k.p.textContent=price(c.price);else if(c.price!==k.raw){tween(k.p,k.raw,c.price,price);energy(k.el,c.price>k.raw)}k.raw=c.price;
+  const l=c.spark||[],sig=l.length+':'+l[l.length-1];if(l.length>1&&sig!==k.sp){k.sp=sig;fill(k.line,spark(l,{color:l[l.length-1]>=l[0]?'#14f195':'#ff3d5a'}))}}
 function renderTrend(){
-  if(!trend){if(!cards.size)fill(strip,Array.from({length:4},()=>h('div',{class:'do-coin skel'})));return}
+  const d=deck();
+  if(!d.length){if(!cards.size)fill(strip,Array.from({length:4},()=>h('div',{class:'do-coin skel'})));return}
   strip.querySelectorAll('.skel').forEach(e=>e.remove());
-  trendMeta.textContent=`Ranked by searches on CoinGecko, last 24h (popularity, not size or gains) · 7-day lines · ${trend.stale?'saved':'updated'} ${clock(trend.at)}`;
-  const keep=new Set(trend.coins.map(c=>c.id));for(const [id,c] of cards)if(!keep.has(id)){c.el.remove();cards.delete(id)}
-  trend.coins.forEach((c,i)=>{let k=cards.get(c.id);
-    if(!k){const rank=h('small',{class:'rank'}),p=h('b',{class:'px'}),ch=h('span'),vol=h('small'),fresh=h('small'),line=h('div',{class:'line'});
-      const el=h('button',{type:'button',class:'do-coin',role:'listitem',onclick:()=>selectCoin(c.id)},
-        h('span',{class:'who'},c.image?h('img',{src:c.image,alt:'',width:26,height:26,loading:'lazy',referrerpolicy:'no-referrer'}):null,h('span',{},h('b',{},c.symbol),h('small',{},c.name)),rank),p,ch,line,vol,fresh);
-      k={el,rank,p,ch,vol,fresh,line,raw:null,sp:''};cards.set(c.id,k)}
-    k.rank.textContent='#'+(i+1);k.ch.className='chg '+tone(c.chg24);k.ch.textContent=arrow(c.chg24)+' '+pct(c.chg24);
-    k.el.classList.toggle('pos',c.chg24>0);k.el.classList.toggle('neg',c.chg24<0);k.el.setAttribute('aria-pressed',String(cur.id===c.id));
-    k.vol.textContent='Vol '+usd(c.vol24);k.fresh.textContent=ago(c.updated);k.vol.hidden=!has(c.vol24);
-    if(!has(c.price))k.p.textContent='—';else if(k.raw===null)k.p.textContent=price(c.price);else if(c.price!==k.raw){tween(k.p,k.raw,c.price,price);energy(k.el,c.price>k.raw)}k.raw=c.price;
-    const sig=c.spark.length+':'+c.spark[c.spark.length-1];if(c.spark.length>1&&sig!==k.sp){k.sp=sig;fill(k.line,spark(c.spark,{color:c.spark[c.spark.length-1]>=c.spark[0]?'#14f195':'#ff3d5a'}))}
-    if(strip.children[i]!==k.el)strip.insertBefore(k.el,strip.children[i]||null)})
-}
+  const by=new Map(d.map(c=>[c.id,c]));
+  slots=slots.filter(id=>by.has(id));for(const c of d){if(slots.length>=SLOTS)break;if(!slots.includes(c.id))slots.push(c.id)}
+  for(const [id,k] of cards)if(!slots.includes(id)){k.el.remove();cards.delete(id)}
+  slots.forEach((id,i)=>{const c=by.get(id),k=cardFor(c);update(k,c);if(strip.children[i]!==k.el)strip.insertBefore(k.el,strip.children[i]||null)});
+  trendMeta.textContent=`Rotating through ${d.length} real coins: CoinGecko searches, plus trending and new Solana pools including Pump.fun (GeckoTerminal). Not vetted.`}
+/* swap one visible card for the next coin that is not on screen */
+function rotate(){
+  if(!live()||still||Date.now()<holdUntil)return;
+  const d=deck(),shown=new Set(slots),waiting=d.filter(c=>!shown.has(c.id));if(!waiting.length||!slots.length)return;
+  const next=waiting.find(c=>fresh_.has(c.id))||waiting[cursor++%waiting.length];
+  const left=strip.scrollLeft,right=left+strip.clientWidth,base=strip.offsetLeft;
+  const seen=slots.map((id,i)=>({id,i,el:cards.get(id).el})).filter(x=>x.el.offsetLeft-base<right-40&&x.el.offsetLeft-base+x.el.offsetWidth>left+40&&x.el.getAttribute('aria-pressed')!=='true');
+  if(!seen.length)return;
+  const out=seen[turn++*3%seen.length],k=cardFor(next);update(k,next);k.el.classList.add('pop');setTimeout(()=>k.el.classList.remove('pop'),900);
+  slots[out.i]=next.id;out.el.replaceWith(k.el);cards.delete(out.id)}
+/* hold still while someone is touching, scrolling or hovering, so a tap lands on the coin they chose */
+for(const ev of ['pointerdown','pointermove','scroll','focusin'])strip.addEventListener(ev,()=>{holdUntil=Date.now()+7000},{passive:true});
+async function loadHot(){try{const l=await C.hot();const first=!known.size;fresh_.clear();for(const x of l){if(!first&&!known.has(x.id))fresh_.add(x.id);known.add(x.id)}hotList=l;if(first){slots=[];for(const k of cards.values())k.el.remove();cards.clear()}renderTrend()}catch(e){}}
 
 /* ---- shield ---- */
 let shieldSig='';
@@ -420,7 +449,7 @@ if(!still)root.addEventListener('pointermove',e=>{const el=e.target.closest&&e.t
 /* ---- start when near the screen; pause when hidden or off screen ---- */
 function start(){
   if(started)return;started=true;
-  C.ready.then(()=>{trend=C.peekTrending();renderTrend();select(HOME);renderWatch();loadTrend();loadNews();loadMicro();setInterval(()=>live()&&loadMicro(),310000);
+  C.ready.then(()=>{trend=C.peekTrending();renderTrend();select(HOME);renderWatch();loadTrend();loadHot();loadNews();loadMicro();setInterval(rotate,6000);setInterval(()=>live()&&loadHot(),90000);setInterval(()=>live()&&loadMicro(),310000);
     setInterval(()=>live()&&loadMarket(seq),30000);setInterval(()=>live()&&loadChart(seq),60000);setInterval(()=>live()&&loadTrades(seq),120000);
     setInterval(()=>live()&&loadSecurity(seq),200000);setInterval(()=>live()&&loadTrend(),130000);setInterval(()=>live()&&loadNews(),600000)})}
 /* begin loading with the page, so data is ready before the visitor scrolls here */
