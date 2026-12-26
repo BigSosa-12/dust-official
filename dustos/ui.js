@@ -1,183 +1,420 @@
 /* DUST OS terminal UI. External text is only ever inserted as text, never as HTML. */
 (()=>{
 const C=window.DustCore,root=document.getElementById('terminal');if(!C||!root)return;
-const h=(tag,attrs={},...kids)=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs)){if(v===null||v===undefined||v===false)continue;
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const h=(tag,attrs={},...kids)=>{const e=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(v===null||v===undefined||v===false)continue;
   if(k==='class')e.className=v;else if(k.startsWith('on'))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v===true?'':v)}
-  e.append(...kids.flat().filter(k=>k!==null&&k!==undefined&&k!==false));return e};
-const fill=(e,...kids)=>{e.replaceChildren(...kids.flat().filter(Boolean));return e};
-const usd=n=>n===null||n===undefined?'—':n>=1e9?'$'+(n/1e9).toFixed(2)+'B':n>=1e6?'$'+(n/1e6).toFixed(2)+'M':n>=1e3?'$'+(n/1e3).toFixed(2)+'K':'$'+n.toFixed(2);
-const int=n=>n===null||n===undefined?'—':Math.round(n).toLocaleString('en-US');
-const pct=(n,d=1)=>n===null||n===undefined?'—':(n>0?'+':'')+n.toFixed(d)+'%';
+  e.append(...kids.flat(Infinity).filter(k=>k!==null&&k!==undefined&&k!==false));return e};
+const fill=(e,...kids)=>{e.replaceChildren(...kids.flat(Infinity).filter(k=>k!==null&&k!==undefined&&k!==false));return e};
+const NS='http://www.w3.org/2000/svg';
+const s=(tag,attrs={})=>{const e=document.createElementNS(NS,tag);for(const [k,v] of Object.entries(attrs))e.setAttribute(k,v);return e};
+const has=n=>n!==null&&n!==undefined&&!Number.isNaN(n);
+const usd=n=>!has(n)?'—':n>=1e12?'$'+(n/1e12).toFixed(2)+'T':n>=1e9?'$'+(n/1e9).toFixed(2)+'B':n>=1e6?'$'+(n/1e6).toFixed(2)+'M':n>=1e3?'$'+(n/1e3).toFixed(2)+'K':'$'+n.toFixed(2);
+const int=n=>!has(n)?'—':Math.round(n).toLocaleString('en-US');
+const pct=(n,d=1)=>!has(n)?'—':(n>0?'+':'')+n.toFixed(d)+'%';
+const tone=n=>!has(n)||n===0?'':n>0?'up':'down';
+const arrow=n=>!has(n)||n===0?'•':n>0?'▲':'▼';
 const short=a=>a.slice(0,4)+'…'+a.slice(-4);
-const age=t=>{if(!t)return '—';const h_=(Date.now()-t)/36e5;return h_<1?Math.max(1,Math.round(h_*60))+' min':h_<48?Math.round(h_)+' h':Math.round(h_/24)+' d'};
+const ago=t=>{if(!t)return '—';const m=(Date.now()-t)/6e4;return m<1?'just now':m<60?Math.round(m)+' min ago':m<2880?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago'};
+const age=t=>{if(!t)return '—';const x=(Date.now()-t)/36e5;return x<1?Math.max(1,Math.round(x*60))+' min':x<48?Math.round(x)+' h':Math.round(x/24)+' d'};
 const clock=t=>new Date(t).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});
 const ext=(href,text,cls)=>h('a',{href,target:'_blank',rel:'noopener noreferrer',class:cls},text);
+const store={get(k,d){try{const v=JSON.parse(localStorage.getItem('dustos.'+k));return v??d}catch(e){return d}},set(k,v){try{localStorage.setItem('dustos.'+k,JSON.stringify(v))}catch(e){}}};
 
 const LEARN={
- price:['Price','The latest swap price reported for this token. Thin markets can move a lot on one small trade.'],
- mcap:['Market cap','Price × circulating supply, as the source reports it. It is not money held anywhere and you could not sell the whole supply at this price.'],
- fdv:['FDV','Fully diluted value: price × total supply, including tokens not yet circulating. When supply is fully circulating it matches market cap.'],
- liq:['Liquidity','Value available in the trading pool. Low liquidity means selling can move the price sharply. Tokens still on a bonding curve may not report it.'],
+ price:['Price','The latest price reported for this asset. Thin markets can move a lot on one small trade.'],
+ mcap:['Market cap','Price × circulating supply, as the source reports it. It is not money held anywhere. Many new tokens do not report it.'],
+ fdv:['FDV','Fully diluted value: price × total supply.'],
+ liq:['Liquidity','Value in the trading pool. Low liquidity means selling can move the price sharply.'],
  holders:['Holders','Accounts holding the token. One person can own many, and pools or curves can be counted.'],
- curve:['Bonding curve','Pump.fun sells the first tokens along a price curve. At 100% the token moves to a regular pool. Progress is computed from the curve balance.'],
- shield:['How DUST Shield scores','Seven checks, same weights for every token, including $DUST. Unknown checks are left out; under 70% evidence coverage there is no score. An active mint or freeze authority, or a restrictive token extension, caps the score at 40. It is not an audit and no score means safe.'],
- wallet:['Wallet safety','Only paste a public address. Never paste a private key or seed phrase anywhere. This scanner never asks you to connect, sign or send. Your address is sent to public Jupiter and Solana RPC services to read it, and is not stored here.'],
- rent:['Recoverable rent','Each token account holds a small SOL deposit. An empty account you control can usually be closed to get it back. This page only estimates; it closes nothing.'],
- momentum:['Momentum','Compares the last hour of volume with the 24-hour hourly average. Below $1,000 of daily volume the ratio is noise, so none is shown.'],
- whale:['Large swaps','Swaps in this pool above $500 or 0.5% of liquidity, from the recent trade feed. A wallet-to-wallet transfer is not a buy or sell and is not listed.']};
+ curve:['Bonding curve','Pump.fun sells the first tokens along a price curve. At 100% the token moves to a regular pool.'],
+ shield:['How DUST Shield scores','Seven checks, same weights for every token, including $DUST. Contract checks (40 points) look for powers the creator still holds. Maturity checks (60 points) measure concentration, liquidity, holders and history. A young token can score low on maturity without having a harmful contract. Unknown checks are left out; under 70% coverage there is no score. An active mint or freeze authority or a restrictive extension caps the score at 40. It is not an audit.'],
+ radar:['Radar meters','Buy share: buy swaps as a share of all swaps in 24 h. Momentum: last hour volume against the 24 h hourly average (needs $1,000 daily volume). Swaps per trader: a high number can mean a few wallets trading repeatedly; it is not proof. Breakout: last close above the prior 20 highs with at least twice their average volume.'],
+ momentum:['Momentum','Price change over one hour, last-hour volume against the 24-hour hourly average (needs $1,000 daily volume), and unique buyers in 15 minutes against the hourly pace (needs 8 buyers).'],
+ breakout:['Breakout','Met when the last candle closes above the highest price of the prior 20 and has at least twice their average volume. It says nothing about what happens next.'],
+ flow:['Accumulation or distribution','Chaikin money flow over the last 20 candles: where each candle closed inside its range, weighted by volume. +0.10 or more is labeled accumulation, -0.10 or less distribution. Needs 10 candles with volume.'],
+ organic:['Organic activity','Read from recent swaps: how many wallets traded, how much of the volume the three busiest made, and how many both bought and sold. A few wallets doing most of the volume is a warning sign, not proof of fake activity.'],
+ liqx:['Liquidity intelligence','Liquidity against fully diluted value shows how deep the exit is. Volume against liquidity shows turnover. History is only what this device has observed.'],
+ dist:['Ownership','Shares of total supply from RugCheck top holders: pools and curve, the largest wallet, the next nine, and everyone else.'],
+ narr:['Narrative tag','A keyword match on the token name, plus CoinGecko categories when the token is listed there. It is a label, not analysis.'],
+ fingerprint:['Wallet behaviour','Groups the recent swap feed by wallet: repeat buyers, repeat sellers, two-way traders. This covers only recent swaps in one pool; it does not identify who owns a wallet, and transfers between wallets are not included.'],
+ micro:['Micro-cap acceleration','From trending Solana pools: value under $1M, liquidity $10K or more, 30+ buys in an hour and more buys than sells, last-hour volume at least twice the daily average. Thresholds are untested. Most such tokens lose value.'],
+ wallet:['Wallet safety','Only paste a public address. Never paste a private key or seed phrase. Nothing here connects, signs or sends.']};
 function info(id){const [title,text]=LEARN[id];const box=h('span',{class:'do-learn',hidden:true},h('b',{},title+'. '),text);
   const b=h('button',{type:'button',class:'do-i','aria-label':'Explain '+title,'aria-expanded':'false',onclick:()=>{box.hidden=!box.hidden;b.setAttribute('aria-expanded',String(!box.hidden))}},'i');return [b,box]}
 
+/* ---- small visuals ---- */
+let gid=0;
+function spark(values,{w=120,ht=34,cls='',color}={}){
+  const svg=s('svg',{viewBox:`0 0 ${w} ${ht}`,preserveAspectRatio:'none',class:'do-spark '+cls,'aria-hidden':'true'});
+  if(!values||values.length<2)return svg;
+  const lo=Math.min(...values),hi=Math.max(...values),span=hi-lo||1,pts=values.map((v,i)=>[i/(values.length-1)*w,ht-3-(v-lo)/span*(ht-6)]);
+  const col=color||(values[values.length-1]>=values[0]?'#14f195':'#ff3d5a'),id='dg'+(gid++),d='M'+pts.map(p=>p[0].toFixed(1)+' '+p[1].toFixed(1)).join('L');
+  const grad=s('linearGradient',{id,x1:0,y1:0,x2:0,y2:1});grad.append(s('stop',{offset:0,'stop-color':col,'stop-opacity':.42}),s('stop',{offset:1,'stop-color':col,'stop-opacity':0}));
+  const line=s('path',{d,fill:'none',stroke:col,'stroke-width':1.7,'vector-effect':'non-scaling-stroke'});line.style.filter=`drop-shadow(0 0 4px ${col})`;
+  svg.append(grad,s('path',{d:d+`L${w} ${ht}L0 ${ht}Z`,fill:`url(#${id})`}),line,s('path',{d,class:'do-travel',pathLength:100,fill:'none','vector-effect':'non-scaling-stroke'}));
+  return svg}
+function bars(values){const box=h('span',{class:'do-mbars','aria-hidden':'true'}),max=Math.max(...values)||1;
+  for(const v of values){const i=h('i');i.style.height=Math.max(6,v/max*100)+'%';box.append(i)}return box}
+function meter(pctValue,cls){const i=h('i');i.style.width=Math.max(0,Math.min(100,pctValue||0))+'%';return h('span',{class:'do-meter '+(cls||'')+(has(pctValue)?'':' unk')},i)}
+function ring(value,label,cls,text){const e=h('div',{class:'do-ring '+(cls||''),role:'img','aria-label':label+': '+(has(value)?(text||Math.round(value)):'unavailable')});
+  e.style.setProperty('--v',has(value)?Math.max(0,Math.min(100,value)):0);e.append(h('b',{},has(value)?(text||String(Math.round(value))):'—'),h('small',{},label));return e}
+/* count from the previous verified value to the new one */
+function tween(el,from,to,format){if(still||!has(from)){el.textContent=format(to);return}
+  const t0=performance.now();const step=t=>{const k=Math.min(1,(t-t0)/800),q=1-Math.pow(1-k,3);el.textContent=format(k<1?from+(to-from)*q:to);if(k<1&&el.isConnected)requestAnimationFrame(step)};requestAnimationFrame(step)}
+function energy(el,up){el.classList.remove('rise','fall');void el.offsetWidth;el.classList.add(up?'rise':'fall');clearTimeout(el._t);el._t=setTimeout(()=>el.classList.remove('rise','fall'),3200)}
+
 /* ---- layout ---- */
-const input=h('input',{class:'do-input',type:'search',placeholder:'Search a token name, symbol or contract',autocomplete:'off',spellcheck:'false','aria-label':'Search Solana tokens'});
+const trendMeta=h('small',{class:'do-note'}),strip=h('div',{class:'do-strip',role:'list',tabindex:'0','aria-label':'Top 10 trending cryptocurrencies'});
+const input=h('input',{class:'do-input',type:'search',placeholder:'Search a Solana token or paste a contract',autocomplete:'off',spellcheck:'false','aria-label':'Search Solana tokens'});
 const results=h('div',{class:'do-results',hidden:true});
 const form=h('form',{class:'do-search',role:'search'},input,h('button',{class:'do-go',type:'submit'},'Search'),results);
 const head=h('div',{class:'do-token'});
-const tfBar=h('div',{class:'do-tfs',role:'group','aria-label':'Timeframe'});
-const chartBox=h('div',{class:'do-chart'}),chartMsg=h('p',{class:'do-empty',hidden:true}),chartNote=h('p',{class:'do-note'});
+const tfBar=h('div',{class:'do-tfs',role:'group','aria-label':'Candle interval'});
+const rangeBar=h('div',{class:'do-tfs do-range',role:'group','aria-label':'Visible date range'});
+const chartBox=h('div',{class:'do-chart'}),loader=h('div',{class:'do-loading',hidden:true},h('i'),h('p')),embed=h('div',{class:'do-embed',hidden:true});
+const status=h('p',{class:'do-status','aria-live':'polite'}),chartNote=h('p',{class:'do-note'});
 const metrics=h('div',{class:'do-metrics'});
-const radar={momentum:h('div'),whale:h('div'),holders:h('div'),pulse:h('div',{class:'do-stream'})};
+const meters=h('div',{class:'do-meters'}),facts=h('div',{class:'do-facts'}),stream=h('ol',{class:'do-stream'});
+const groups={};for(const [k,title,learn] of [['mom','Momentum','momentum'],['flow','Flow and activity','organic'],['liq','Liquidity','liqx'],['own','Holders','dist']])
+  {groups[k]=h('div');facts.append(h('div',{class:'do-group'},h('h4',{},title,info(learn)),groups[k]))}
+const walletsBox=h('div',{class:'do-prints'}),narrBox=h('div',{class:'do-narr'});
 const shieldBox=h('div',{class:'do-shield'});
 const wInput=h('input',{class:'do-input',placeholder:'Paste a public wallet address',autocomplete:'off',spellcheck:'false','aria-label':'Public Solana wallet address'});
-const wOut=h('div',{class:'do-wallet','aria-live':'polite'});
-const sources=h('p',{class:'do-note do-src'},'Data: ',ext('https://dexscreener.com','DEX Screener'),' · ',ext('https://www.geckoterminal.com','Charts by GeckoTerminal'),' · ',ext('https://jup.ag','Jupiter'),' · ',ext('https://rugcheck.xyz','RugCheck'),' · ',ext('https://www.coingecko.com','CoinGecko'),' · Solana public RPC. Read-only. Not financial advice.');
-const zone=(title,id,...kids)=>h('div',{class:'do-zone'},h('h3',{},title,id?info(id):null),...kids);
+const rInput=h('input',{class:'do-input',type:'password',placeholder:'https:// your own Solana RPC URL',autocomplete:'off',spellcheck:'false','aria-label':'Your own Solana RPC endpoint (optional)'});
+const wOut=h('div',{class:'do-wallet','aria-live':'polite'}),watchBox=h('div',{class:'do-watch'});
+const sources=h('p',{class:'do-note do-src'},ext('https://www.coingecko.com','Data provided by CoinGecko'),' · ',ext('https://www.geckoterminal.com','On-chain data powered by GeckoTerminal'),' · ',ext('https://rugcheck.xyz','RugCheck'),' · Solana public RPC · solana.com. Read-only. Not financial advice.');
+const zone=(title,id,...kids)=>h('section',{class:'do-zone'},h('h3',{},title,id?info(id):null),...kids);
 fill(root,
   h('p',{class:'kicker'},'DUST OS'),h('h2',{},'DUST Intelligence'),
-  h('div',{class:'do-shell glass'},form,head,
-    h('div',{class:'do-chartwrap'},h('div',{class:'do-bar'},tfBar,h('div',{class:'do-zoom'},h('button',{type:'button','aria-label':'Zoom in',onclick:()=>chart.zoom(1/1.3)},'+'),h('button',{type:'button','aria-label':'Zoom out',onclick:()=>chart.zoom(1.3)},'−'))),chartBox,chartMsg,chartNote),
+  h('div',{class:'do-shell'},...[1,2,3].map(i=>h('i',{class:'do-smoke s'+i,'aria-hidden':'true'})),
+    h('div',{class:'do-trend'},h('div',{class:'do-trendhead'},h('h3',{},h('i',{class:'do-live'}),'Top 10 trending'),trendMeta),strip),
+    form,head,
+    h('div',{class:'do-chartwrap'},h('div',{class:'do-bar'},tfBar,rangeBar,h('div',{class:'do-zoom'},h('button',{type:'button','aria-label':'Zoom in',onclick:()=>chart.zoom(1/1.3)},'+'),h('button',{type:'button','aria-label':'Zoom out',onclick:()=>chart.zoom(1.3)},'−'))),
+      h('div',{class:'do-stage'},chartBox,loader,embed),status,chartNote),
     metrics,
-    h('div',{class:'do-radar'},zone('Momentum','momentum',radar.momentum),zone('Large swaps','whale',radar.whale),zone('Holders','holders',radar.holders)),
-    zone('Market pulse',null,radar.pulse),
+    zone('Intelligence Radar','radar',meters,narrBox,facts,walletsBox,stream),
     zone('DUST Shield','shield',shieldBox),
     zone('Wallet Intelligence','wallet',
-      h('form',{class:'do-search do-wform',onsubmit:e=>{e.preventDefault();scan()}},wInput,h('button',{class:'do-go',type:'submit'},'Scan')),wOut),
+      h('form',{class:'do-search',onsubmit:e=>{e.preventDefault();scan()}},wInput,h('button',{class:'do-go',type:'submit'},'Scan')),
+      h('details',{class:'do-own'},h('summary',{},'Show token holdings and recoverable rent'),
+        h('p',{class:'do-note'},'Free public nodes do not allow token lists from a web page. To see them, paste an RPC URL from your own provider account. It stays in this browser tab only and is used only to read. Then press Scan.'),rInput),
+      wOut,watchBox),
     sources));
 const chart=window.DustChart(chartBox);
 
 /* ---- state ---- */
-let mint=C.OFFICIAL,tf='15m',m=null,sec=null,seq=0,visible=false,timers=[],prevVals={},retried=0,flashes={};
-const current=n=>n===seq;
-for(const k of Object.keys(C.TF))tfBar.append(h('button',{type:'button','data-tf':k,'aria-pressed':String(k===tf),onclick:()=>{tf=k;for(const b of tfBar.children)b.setAttribute('aria-pressed',String(b.dataset.tf===tf));chartMsg.hidden=true;loadChart(seq)}},k));
+const OFFICIAL={type:'sol',mint:C.OFFICIAL};
+/* the terminal opens on Solana; $DUST is one tap away */
+const HOME={type:'coin',id:'solana',home:true};
+let solpool=store.get('solpool',null);
+let cur=HOME,micros=[],tf=store.get('tf','15m'),m=null,sec=null,candlesNow=null,tradeList=null,trend=null,newsList=[],seq=0,visible=false,started=false,retry=0,retryT=0;
+const cur_=n=>n===seq,live=()=>visible&&!document.hidden;
+const target=()=>cur.home&&solpool?{pool:solpool.pool}:cur.type==='coin'?{coin:cur.id}:{pool:(m&&m.pool)||(cur.mint===C.OFFICIAL?C.OFFICIAL_POOL:null)};
 
-/* green / red and a bolt only when a source reports a different number */
-const BOLT=1600,HOLD=5000,NS='http://www.w3.org/2000/svg';
-function bolt(){const s=document.createElementNS(NS,'svg'),p=document.createElementNS(NS,'path');s.setAttribute('viewBox','0 0 100 24');s.setAttribute('preserveAspectRatio','none');s.setAttribute('aria-hidden','true');s.setAttribute('class','do-bolt');
-  p.setAttribute('d','M0 14 L12 7 L19 16 L31 5 L40 18 L52 9 L60 15 L72 4 L81 17 L90 8 L100 12');p.setAttribute('pathLength','100');s.append(p);return s}
-function metric(key,label,value,src,learn,cls,raw){
-  const was=prevVals[key],now=Date.now();
-  if(typeof raw==='number'){if(was!==undefined&&raw!==was.raw&&value!==was.value)flashes[key]={dir:raw>was.raw?'rise':'fall',at:now};prevVals[key]={raw,value}}
-  const f=flashes[key],age_=f?now-f.at:HOLD,on=age_<HOLD;
-  const b=h('b',{class:[cls,on?f.dir:''].filter(Boolean).join(' ')},value);
-  if(on){b.style.animationDelay=-age_+'ms';if(age_<BOLT){const s=bolt();s.firstChild.style.animationDelay=-age_+'ms';b.append(s)}setTimeout(()=>{b.classList.remove('rise','fall');b.querySelector('svg')?.remove()},HOLD-age_)}
-  return h('div',{class:'do-metric'},h('span',{},label,learn?info(learn):null),b,h('small',{},value==='—'?'Unavailable':src||''))}
-function renderMarket(){
-  if(!m){fill(head,h('b',{},'No market found'),h('span',{},short(mint)));fill(metrics);return}
-  const official=mint===C.OFFICIAL,dusty=!official&&/dust/i.test(m.symbol+' '+m.name);
-  fill(head,h('b',{},m.name),h('span',{},'$'+m.symbol+' · '+short(mint)),
-    official?h('em',{class:'ok'},'Official $DUST contract'):dusty?h('em',{class:'bad'},'Not the official $DUST'):h('em',{},'Third-party token'),
-    h('span',{class:'do-fresh'},(m.stale?'Delayed data · ':'Updated ')+clock(m.at)),
-    !official?h('button',{type:'button',class:'do-back',onclick:()=>select(C.OFFICIAL)},'Back to $DUST'):null);
-  const src=m.src,curve=sec&&sec.curve;
-  fill(metrics,
-    metric('price','Price',m.price===null?'—':chart.fmt(m.price),src.price,'price','',m.price),
-    metric('chg','24h change',pct(m.chg24),src.chg24,null,m.chg24>0?'up':m.chg24<0?'down':'',m.chg24),
-    metric('mcap','Market cap',usd(m.mcap),src.mcap,'mcap','',m.mcap),metric('fdv','FDV',usd(m.fdv),src.fdv,'fdv','',m.fdv),
-    metric('vol','24h volume',usd(m.vol24),src.vol24,null,'',m.vol24),metric('liq','Liquidity',usd(m.liq),src.liq,'liq','',m.liq),
-    metric('holders','Holders',int(m.holders??(sec&&sec.holders)),m.holders!==null?src.holders:'RugCheck','holders','',m.holders),
-    metric('tx','24h buys / sells',m.buys===null?'—':int(m.buys)+' / '+int(m.sells),src.buys,null,'',m.buys===null?null:m.buys+m.sells),
-    metric('age','Pool age',age(m.created),src.created),
-    m.onCurve?metric('curve','Bonding curve',curve===null||curve===undefined?'—':curve.toFixed(1)+'%','computed from RugCheck','curve','',curve):null);
-}
-function ring(value,label,tone){const s=h('div',{class:'do-ring '+(tone||''),role:'img','aria-label':label+': '+(value===null?'no score':Math.round(value))});
-  s.style.setProperty('--v',value===null?0:value);s.append(h('b',{},value===null?'—':String(Math.round(value))),h('small',{},label));return s}
-const row=(k,v,cls)=>h('div',{class:'do-row'},h('span',{},k),h('b',{class:cls},v));
-function renderRadar(){
-  const mo=C.momentum(m);
-  if(!mo)fill(radar.momentum,h('p',{class:'do-empty'},'No activity statistics available for this token.'));
-  else fill(radar.momentum,ring(mo.buyShare,'buy volume %'),
-    row('1h vs average hour',mo.accel===null?'Too little volume':mo.accel.toFixed(1)+'×'),
-    row('24h traders',int(mo.traders)),row('Liquidity, 24h',pct(mo.liqChg)),row('1h price',pct(mo.chg1),mo.chg1>0?'up':mo.chg1<0?'down':''));
-  const user=sec&&sec.top10!==null;
-  if(!sec||!sec.rug)fill(radar.holders,h('p',{class:'do-empty'},'Holder data unavailable.'));
-  else fill(radar.holders,ring(user?sec.top10:null,'top 10 share %','warn'),
-    row('Holding accounts',int((m&&m.holders)??sec.holders)),row('Largest wallet',user?sec.top1.toFixed(1)+'%':'—'),
-    row('Change, 24h',pct(mo&&mo.holderChg)),row('In pools / curve',sec.poolPct===null?'—':sec.poolPct.toFixed(1)+'%'),
-    h('p',{class:'do-note'},'Shares are of supply held outside pools and curve.'));
-}
-async function loadTrades(n){
-  if(!m||!m.pool){fill(radar.whale,h('p',{class:'do-empty'},'No pool found.'));return}
-  try{const r=await C.trades(m.pool,mint);if(!current(n))return;retried=0;
-    const min=C.largeThreshold(m.liq),big=r.list.filter(t=>t.side&&t.usd>=min).sort((a,b)=>b.at-a.at).slice(0,5);
-    fill(radar.whale,big.length?big.map(t=>h('div',{class:'do-row'},h('span',{},ext('https://solscan.io/tx/'+encodeURIComponent(t.tx),short(t.wallet)),' · '+age(t.at)+' ago'),h('b',{class:t.side==='buy'?'up':'down'},(t.side==='buy'?'Buy ':'Sell ')+usd(t.usd))))
-      :h('p',{class:'do-empty'},`No swaps of ${usd(min)} or more in the recent trade feed (${r.list.length} swaps checked).`))
-  }catch(e){if(!current(n))return;fill(radar.whale,h('p',{class:'do-empty'},'Trade feed unavailable right now. It will retry.'));
-    if(retried!==n){retried=n;setTimeout(()=>current(n)&&loadTrades(n),20000)}}
-}
-function renderShield(){
-  const s=C.shield(sec,m);
-  const tone=s.score===null?'':s.score>=80?'ok':s.score>=60?'warn':'bad';
-  fill(shieldBox,h('div',{class:'do-score'},ring(s.score,'of 100',tone),h('p',{class:tone},s.label),h('small',{},`Evidence coverage ${s.coverage}%`),h('small',{},s.at?'Checked '+clock(s.at):'')),
-    h('div',{class:'do-checks'},s.checks.map(c=>{const r=c.points===null?0:c.points/c.weight*100;const bar=h('i');bar.style.width=r+'%';
-      return h('details',{},h('summary',{},h('span',{},c.label),h('span',{class:c.points===null?'':c.severe?'down':''},c.value),h('span',{class:'do-meter'+(c.points===null?' unk':'')},bar)),
-        h('p',{},(c.points===null?'Unknown, so left out of the score. ':`${c.points} of ${c.weight} points. `)+c.rule))}),
-      s.flags.length?h('p',{class:'do-note down'},'RugCheck flags: '+s.flags.map(f=>f.name).join(', ')):h('p',{class:'do-note'},sec&&sec.rug?'RugCheck lists no flags. That is not an audit.':'RugCheck was not reachable.')));
-}
+/* ---- interval and range are separate controls ---- */
+const ALL_TF=Object.keys(C.TF);
+for(const k of ALL_TF)tfBar.append(h('button',{type:'button','data-tf':k,onclick:()=>setTf(k)},k));
+for(const [k,ms] of [['24H',864e5],['7D',6048e5],['All',0]])rangeBar.append(h('button',{type:'button','aria-pressed':'false',onclick:e=>{chart.range(ms);for(const b of rangeBar.children)b.setAttribute('aria-pressed',String(b===e.target))}},k));
+function paintTf(){const ok=C.supported(target()),coinFeed=!!target().coin;if(!ok.includes(tf))tf=coinFeed?'30m':'15m';
+  for(const b of tfBar.children){const on=ok.includes(b.dataset.tf);b.disabled=!on;b.title=on?b.dataset.tf+' candles':'Not available for this asset from the free source';b.setAttribute('aria-pressed',String(b.dataset.tf===tf))}
+  tfBar.querySelector('[data-tf="30m"]').hidden=!coinFeed;
+  for(const k of ['1m','5m','15m'])tfBar.querySelector(`[data-tf="${k}"]`).hidden=coinFeed}
+function setTf(k){tf=k;store.set('tf',k);for(const b of rangeBar.children)b.setAttribute('aria-pressed','false');paintTf();resetChart();loadChart(seq)}
+
+/* ---- chart: saved copy first, then refresh; never blank a good chart ---- */
+function showLoading(text){loader.hidden=false;loader.lastChild.textContent=text}
+function showCandles(r){candlesNow=r.list;chart.set(r.list,tf,(cur.mint||cur.id));loader.hidden=true;embed.hidden=true;fill(embed);
+  status.className='do-status'+(r.stale?' stale':'');status.textContent=r.stale?`Saved chart from ${clock(r.at)} · checking for new data`:`Live source · updated ${clock(r.at)}`;
+  chartNote.textContent=r.list.length?`${r.list.length} real ${tf} candle${r.list.length>1?'s':''}. Periods with no trades are not drawn. ${r.list.length>=9?'Gold: 9-candle average. ':''}${r.list.length>=21?'Violet: 21-candle average. ':''}${r.list[0].v!==null?'Blue: VWAP of loaded candles. ':'No volume bars: the coin feed does not include them. '}${cur.home&&solpool?`Candles: the SOL/USDC pool on ${solpool.dex} (GeckoTerminal). Price and market cap: CoinGecko. `:''}Moving light is decoration.`:'';
+  renderVisuals()}
+function resetChart(){candlesNow=null;chart.set([],tf,'');chartNote.textContent='';status.textContent='';embed.hidden=true;fill(embed);
+  const saved=target().pool||target().coin?C.peekCandles(target(),tf):null;
+  if(saved&&saved.list.length)showCandles(saved);else showLoading('Loading real price history…')}
+function fallback(){const t=target();if(!t.pool||!embed.hidden)return;
+  fill(embed,h('iframe',{title:'GeckoTerminal price chart',src:`https://www.geckoterminal.com/solana/pools/${encodeURIComponent(t.pool)}?embed=1&info=0&swaps=0`,loading:'lazy',sandbox:'allow-scripts allow-same-origin allow-popups',referrerpolicy:'no-referrer'}));
+  embed.hidden=false;loader.hidden=true;status.className='do-status stale';status.textContent='Showing GeckoTerminal’s own embedded chart while our data feed recovers'}
 async function loadChart(n){
-  if(!m||!m.pool){chart.set([],tf,mint);chartMsg.textContent='No pool found for this token, so there is no price history.';chartMsg.hidden=false;return}
-  const want=tf;
-  try{const r=await C.candles(m.pool,want);if(!current(n)||want!==tf)return;
-    chart.set(r.list,want,mint);chartMsg.hidden=r.list.length>0;chartMsg.textContent='No trades recorded for this timeframe yet.';
-    chartNote.textContent=r.list.length?`${r.list.length} real candle${r.list.length>1?'s':''}; periods with no trades are not drawn. ${r.stale?'Delayed. ':''}Gold: 9-candle average (needs 9 candles). Blue: VWAP of loaded candles. Moving light is decoration.`:''
-  }catch(e){if(!current(n))return;chart.set([],want,mint+'x');chartMsg.textContent='Chart history is unavailable right now. It will retry.';chartMsg.hidden=false;chartNote.textContent=''}
+  const t=target(),want=tf;clearTimeout(retryT);
+  if(!t.coin&&!t.pool){showLoading('No pool found for this token, so there is no price history.');return}
+  try{const r=await C.candles(t,want);if(!cur_(n)||want!==tf)return;
+    if(!r.list.length){if(!candlesNow)showLoading('No trades recorded for this interval yet.');return}
+    showCandles(r);if(r.stale)again(n);else retry=0}
+  catch(e){if(!cur_(n)||want!==tf)return;
+    if(candlesNow){status.className='do-status stale';status.textContent='Source busy · keeping the last chart · retrying'}else{showLoading('The data source is busy. Retrying automatically…');fallback()}
+    again(n)}
 }
+function again(n){clearTimeout(retryT);retryT=setTimeout(()=>cur_(n)&&loadChart(n),Math.min(60000,6000*2**retry++))}
+
+/* ---- metrics: persistent tiles so numbers can move ---- */
+const tiles=new Map();
+function tile(key,label,raw,format,{src='',learn,cls='',viz}={}){
+  let t=tiles.get(key);
+  if(!t){const b=h('b'),small=h('small'),vz=h('div',{class:'do-viz'}),el=h('div',{class:'do-metric m-'+key},h('span',{},label,learn?info(learn):null),b,small,vz);
+    t={el,b,small,vz,raw:null};tiles.set(key,t);metrics.append(el)}
+  t.b.className=cls+(t.b.classList.contains('rise')?' rise':t.b.classList.contains('fall')?' fall':'');
+  if(!has(raw)){t.b.textContent='—';t.small.textContent='Not reported';t.raw=null}
+  else{t.small.textContent=src;
+    if(t.raw===null)t.b.textContent=format(raw);
+    else if(raw!==t.raw&&format(raw)!==format(t.raw)){const up=raw>t.raw;tween(t.b,t.raw,raw,format);energy(t.b,up);
+      if(key==='price'&&Math.abs(raw/t.raw-1)>=.03){energy(metrics,up);energy(chartBox,up)}}
+    t.raw=raw}
+  if(viz!==undefined)fill(t.vz,viz)}
+const price=v=>chart.fmt(v);
+function renderHead(){
+  if(!m){fill(head,h('b',{},'Loading…'),h('span',{},cur.type==='coin'?cur.id:short(cur.mint)),backButton());return}
+  const official=m.mint===C.OFFICIAL,dusty=!official&&/dust/i.test(m.symbol+' '+m.name);
+  fill(head,m.image?h('img',{src:m.image,alt:'',width:30,height:30,referrerpolicy:'no-referrer'}):null,h('b',{},m.name),
+    h('span',{},'$'+m.symbol+(m.mint?' · '+short(m.mint):m.rank?' · market cap rank '+m.rank:'')),
+    official?h('em',{class:'ok'},'Official $DUST contract'):dusty?h('em',{class:'bad'},'Not the official $DUST'):h('em',{},m.kind==='coin'?'Listed coin':'Third-party token'),
+    h('span',{class:'do-fresh'+(m.stale?' stale':'')},(m.stale?'Saved ':'Updated ')+clock(m.at)),backButton())}
+function backButton(){return h('span',{class:'do-jump'},cur.home?null:h('button',{type:'button',class:'do-back',onclick:()=>select(HOME)},'↩ Back to Solana'),
+  cur.mint===C.OFFICIAL?null:h('button',{type:'button',class:'do-back do-dustbtn',onclick:()=>select(OFFICIAL)},'$DUST chart'))}
+function renderMarket(){
+  renderHead();if(!m)return;
+  const src=m.kind==='coin'?'CoinGecko':'GeckoTerminal',closes=candlesNow&&candlesNow.length>1?candlesNow.slice(-48).map(c=>c.c):m.spark,vols=candlesNow&&candlesNow[0]&&candlesNow[0].v!==null?candlesNow.slice(-24).map(c=>c.v):null;
+  tile('price','Price',m.price,price,{src,learn:'price',viz:closes?spark(closes):null});
+  tile('chg','24h change',m.chg24,pct,{src:src,cls:tone(m.chg24),viz:has(m.chg1)?h('span',{class:'do-pill '+tone(m.chg1)},arrow(m.chg1)+' '+pct(m.chg1)+' in 1h'):null});
+  tile('vol','24h volume',m.vol24,usd,{src,viz:vols&&vols.length>1?bars(vols):null});
+  tile('mcap','Market cap',m.mcap,usd,{src,learn:'mcap'});
+  tile('fdv','FDV',m.fdv,usd,{src,learn:'fdv'});
+  if(m.kind==='coin'){
+    const pos=has(m.high)&&has(m.low)&&m.high>m.low?(m.price-m.low)/(m.high-m.low)*100:null;
+    tile('range','Position in 24h range',pos,v=>v.toFixed(0)+'%',{src:has(pos)?usd(m.low)+' – '+usd(m.high):'',viz:meter(pos)});
+  }else{
+    const holders=sec&&sec.holders,n=has(m.buys)?m.buys+m.sells:null;
+    tile('liq','Liquidity',m.liq,usd,{src,learn:'liq'});
+    tile('holders','Holders',holders,int,{src:'RugCheck',learn:'holders'});
+    tile('tx','24h swaps',n,int,{src:has(n)?int(m.buys)+' buys · '+int(m.sells)+' sells':'',viz:has(n)&&n?meter(m.buys/n*100,'split'):null});
+    tile('age','Pool age',m.created,age,{src});
+    if(m.onCurve){const c=sec&&sec.curve;tile('curve','Bonding curve',c,v=>v.toFixed(1)+'%',{src:'computed from RugCheck',learn:'curve',viz:meter(c,'gold')})}
+  }
+}
+function renderVisuals(){if(m)renderMarket();renderRadar()}
+
+/* ---- radar: meters plus one stream of verified events ---- */
+const seen=new Set();
+function renderRadar(){
+  if(!m){fill(meters);for(const g of Object.values(groups))fill(g);fill(narrBox);factSig="";return renderStream()}
+  if(m.kind==='coin'){
+    const turn=has(m.vol24)&&m.mcap?m.vol24/m.mcap*100:null,pos=has(m.high)&&m.high>m.low?(m.price-m.low)/(m.high-m.low)*100:null;
+    fill(meters,ring(pos,'of 24h range'),ring(has(turn)?Math.min(100,turn*5):null,'volume / cap',null,has(turn)?turn.toFixed(1)+'%':null),ring(has(m.chg1)?50+Math.max(-50,Math.min(50,m.chg1*10)):null,'1h move',tone(m.chg1)==='down'?'bad':'ok',pct(m.chg1)));
+  }else{
+    const mo=C.momentum(m),top=sec&&sec.top10;
+    fill(meters,ring(mo&&mo.buyShare,'buy share %',mo&&mo.buyShare>=50?'ok':'bad'),
+      ring(mo&&has(mo.accel)?Math.min(100,mo.accel/3*100):null,'momentum',null,mo&&has(mo.accel)?mo.accel.toFixed(1)+'×':null),
+      ring(top,'top 10 share %','warn'));
+  }
+  renderFacts();renderPrints();renderStream()
+}
+const row=(k,v,cls,learn)=>h('div',{class:'do-row'},h('span',{},k,learn?info(learn):null),h('b',{class:cls},v));
+let factSig='';
+function renderFacts(){
+  const coin=m.kind==='coin',br=C.breakout(candlesNow),mo=C.momentum(m),fl=C.flow(candlesNow),w=tradeList?C.wallets(tradeList):null,ba=C.buyerAccel(m);
+  const hist=m.mint?store.get('holders.'+m.mint,[]):[],liqH=m.mint?store.get('liq.'+m.mint,[]):[],tag=C.narrative(m.name,m.symbol),cats=cur.cats||[];
+  const sig=JSON.stringify([m.symbol,tf,br,fl,w&&[w.count,w.net,w.top3],ba,m.chg1,m.liq,m.fdv,m.vol24,mo,hist.length,liqH.length,sec&&[sec.top10,sec.poolPct],cats]);
+  if(sig===factSig)return;factSig=sig;
+  fill(narrBox,h('span',{class:'do-tagl'},'Narrative',info('narr')),tag||cats.length?[tag,...cats].filter(Boolean).map(t=>h('span',{class:'do-chip'},t)):h('span',{class:'do-chip mute'},'No tag'));
+  fill(groups.mom,row('Price, 1h',pct(m.chg1),tone(m.chg1)),coin?null:row('Volume pace vs daily',mo&&has(mo.accel)?mo.accel.toFixed(1)+'×':'Too little volume',mo&&mo.accel>=2?'up':''),
+    coin?null:row('Buyer pace, 15m',has(ba)?ba.toFixed(1)+'×':'Too few buyers',ba>=2?'up':''),
+    row(`Breakout (${tf})`,br.state==='yes'?'Condition met':br.state==='no'?'Not met':`Needs 21 candles (${br.have})`,br.state==='yes'?'up':'','breakout'));
+  if(coin){fill(groups.flow,row('Accumulation / distribution',fl.state==='short'?(candlesNow&&candlesNow[0]&&candlesNow[0].v===null?'Needs volume data':`Needs 10 candles (${fl.have})`):`${fl.state} (${fl.value>0?'+':''}${fl.value.toFixed(2)})`,fl.state==='Accumulation'?'up':fl.state==='Distribution'?'down':'','flow'),
+      w&&w.count?[row('Net swap flow, one pool',(w.net>=0?'+':'−')+usd(Math.abs(w.net)),tone(w.net)),row('Wallets in recent swaps',String(w.count)),row('Top 3 wallets’ share of volume',w.top3.toFixed(0)+'%')]:null);
+    fill(groups.liq,row('Volume / market cap',has(m.vol24)&&m.mcap?pct(m.vol24/m.mcap*100).replace('+',''):'—'));fill(groups.own,row('Holder data',cur.home?'Not tracked for SOL':'Solana tokens only'));return}
+  fill(groups.flow,row('Accumulation / distribution',fl.state==='short'?`Needs 10 candles (${fl.have})`:`${fl.state} (${fl.value>0?'+':''}${fl.value.toFixed(2)})`,fl.state==='Accumulation'?'up':fl.state==='Distribution'?'down':'','flow'),
+    row('Net swap flow, recent',w&&w.count?(w.net>=0?'+':'−')+usd(Math.abs(w.net)):'—',w&&w.count?tone(w.net):''),
+    row('Wallets in recent swaps',w?String(w.count):'—'),row('Top 3 wallets’ share of volume',w&&w.count?w.top3.toFixed(0)+'%':'—',w&&w.count>3&&w.top3>60?'down':''),
+    row('Two-way traders',w&&w.count?w.twoWay.toFixed(0)+'%':'—'),row('Swaps per trader, 24h',mo&&has(mo.perTrader)?mo.perTrader.toFixed(1):'—'));
+  const since=(list,now,f)=>list.length>1?`${f(list[0].h)} → ${f(now)} since ${ago(list[0].t)}`:list.length?'Tracking since '+ago(list[0].t):'—';
+  fill(groups.liq,row('Liquidity / FDV',has(m.liq)&&m.fdv?(m.liq/m.fdv*100).toFixed(1)+'%':'—'),row('24h volume / liquidity',has(m.vol24)&&m.liq?(m.vol24/m.liq).toFixed(2)+'×':'—'),
+    row('Pools found',String(m.pools||1)),row('Liquidity history (this device)',has(m.liq)?since(liqH,m.liq,usd):'—'));
+  let dist=null;
+  if(sec&&sec.top10!==null&&sec.poolPct!==null){const free=(100-sec.poolPct)/100,parts=[['Pools / curve',sec.poolPct,'#38c6ff'],['Largest wallet',sec.top1*free,'#ff9d5c'],['Next 9',(sec.top10-sec.top1)*free,'#f2cf72'],['Others',(100-sec.top10)*free,'#14f195']].map(p=>[p[0],Math.max(0,p[1]),p[2]]);
+    dist=h('div',{class:'do-dist'},h('div',{class:'bar',role:'img','aria-label':parts.map(p=>p[0]+' '+p[1].toFixed(0)+'%').join(', ')},parts.map(p=>{const e=h('i');e.style.width=p[1]+'%';e.style.background=p[2];return e})),
+      h('p',{},parts.map(p=>{const d=h('em');d.style.background=p[2];return h('span',{},d,p[0]+' '+p[1].toFixed(0)+'%')})))}
+  fill(groups.own,dist||row('Ownership','Unavailable'),row('Holder count history (this device)',sec&&has(sec.holders)?since(hist,sec.holders,int):'—'),
+    row('Top-10 share history (this device)',hist.length>1&&has(hist[0].t10)&&sec&&has(sec.top10)?`${hist[0].t10.toFixed(0)}% → ${sec.top10.toFixed(0)}%`:'—'))
+}
+let printSig='';
+function renderPrints(){
+  const w=m&&(m.kind!=='coin'||cur.home)&&tradeList?C.wallets(tradeList):null,watch=store.get('watch',[]),sig=w?w.list.slice(0,6).map(x=>x.wallet+x.volume.toFixed(2)).join()+watch.length:'';
+  if(sig===printSig)return;printSig=sig;
+  if(!w||!w.count){fill(walletsBox);return}
+  const open=walletsBox.querySelector('details')?.open;
+  const d=h('details',{},h('summary',{},h('span',{},'Wallet behaviour in recent swaps'),h('span',{class:'do-chip'},String(w.count)+' wallets')),info('fingerprint'),
+    w.list.slice(0,6).map(x=>{const on=watch.some(a=>a.a===x.wallet);return h('div',{class:'do-row'},h('span',{},ext('https://solscan.io/account/'+encodeURIComponent(x.wallet),short(x.wallet)),' · '+x.tag+` · ${x.buys}B / ${x.sells}S`),
+      h('b',{class:tone(x.net)},(x.net>=0?'+':'−')+usd(Math.abs(x.net))),
+      h('button',{type:'button',class:'do-track','aria-pressed':String(on),onclick:()=>{toggleTrack(x.wallet);printSig='';renderPrints();renderStream()}},on?'Tracking':'Track'))}));
+  d.open=!!open;fill(walletsBox,d)
+}
+function toggleTrack(a){const l=store.get('watch',[]);store.set('watch',l.some(x=>x.a===a)?l.filter(x=>x.a!==a):[...l,{a,sol:null,first:null}].slice(-8));renderWatch()}
+function events(){
+  const e=[],br=C.breakout(candlesNow),mo=m&&C.momentum(m),now=Date.now();
+  if(m&&br.state==='yes')e.push({k:'br'+m.symbol+tf+candlesNow[candlesNow.length-1].t,p:0,kind:'Breakout',title:`${m.symbol} closed above its prior 20 ${tf} highs`,at:candlesNow[candlesNow.length-1].t,v:'▲',c:'up'});
+  if(mo&&mo.accel>=2)e.push({k:'mo'+m.symbol,p:0,kind:'Momentum',title:`${m.symbol} last-hour volume is ${mo.accel.toFixed(1)}× its daily average`,at:m.at,v:mo.accel.toFixed(1)+'×',c:'up'});
+  if(m&&tradeList){const min=cur.home?50000:C.largeThreshold(m.liq);for(const t of tradeList.filter(t=>t.side&&t.usd>=min).slice(0,4))
+    e.push({k:'tx'+t.tx,p:1,kind:'Large swap',title:`${short(t.wallet)} ${t.side==='buy'?'bought':'sold'} ${m.symbol}`,href:'https://solscan.io/tx/'+encodeURIComponent(t.tx),at:t.at,v:usd(t.usd),c:t.side==='buy'?'up':'down'})}
+  if(m&&tradeList){const tracked=new Set(store.get('watch',[]).map(x=>x.a));for(const t of tradeList.filter(t=>t.side&&tracked.has(t.wallet)).slice(0,3))
+    e.push({k:'tw'+t.tx,p:0,kind:'Tracked wallet',title:`${short(t.wallet)} ${t.side==='buy'?'bought':'sold'} ${m.symbol}`,href:'https://solscan.io/tx/'+encodeURIComponent(t.tx),at:t.at,v:usd(t.usd),c:t.side==='buy'?'up':'down'})}
+  for(const x of micros)e.push({k:'mc'+x.mint,p:2,kind:'Micro-cap acceleration · high risk',title:`${x.symbol} · value ${usd(x.fdv)} · volume ${x.accel.toFixed(1)}× pace`,mint:x.mint,at:x.at,v:pct(x.chg1),c:tone(x.chg1)});
+  if(trend){for(const c of [...trend.coins].filter(c=>Math.abs(c.chg24||0)>=5).sort((a,b)=>Math.abs(b.chg24)-Math.abs(a.chg24)).slice(0,4))
+      e.push({k:'tr'+c.id+Math.round(c.chg24),p:2,kind:'Trending mover',title:`${c.symbol} · ${c.name}`,coin:c.id,at:c.updated,v:pct(c.chg24),c:tone(c.chg24),sp:c.spark.slice(-24)});
+    for(const c of trend.categories.slice(0,3))e.push({k:'cat'+c.name,p:3,kind:'Trending narrative',title:c.name,at:trend.at,v:pct(c.chg),c:tone(c.chg)})}
+  for(const n of newsList.slice(0,4))e.push({k:n.link,p:4,kind:'Solana news',title:n.title,href:n.link,at:n.at,v:'',c:''});
+  return e.filter(x=>!x.at||x.at<=now+6e4).sort((a,b)=>a.p-b.p||b.at-a.at).slice(0,12)}
+const items=new Map();
+function renderStream(){
+  const list=events(),keep=new Set(list.map(x=>x.k));
+  for(const [k,el] of items)if(!keep.has(k)){el.remove();items.delete(k)}
+  stream.querySelector('.do-empty')?.remove();
+  list.forEach((x,i)=>{let el=items.get(x.k);
+    if(!el){el=h('li',{class:'ev '+(x.c||'gold')+(seen.has(x.k)?'':' new')},h('i',{class:'dot'}),
+        h('div',{},h('small',{},x.kind+' · '+ago(x.at)),x.href?ext(x.href,x.title):x.coin||x.mint?h('button',{type:'button',class:'do-link',onclick:()=>{x.coin?selectCoin(x.coin):select({type:'sol',mint:x.mint});form.scrollIntoView({behavior:'smooth'})}},x.title):h('span',{},x.title)),
+        x.sp?spark(x.sp,{w:60,ht:22}):null,h('b',{class:x.c},x.v));items.set(x.k,el);seen.add(x.k)}
+    else el.querySelector('small').textContent=x.kind+' · '+ago(x.at);
+    if(stream.children[i]!==el)stream.insertBefore(el,stream.children[i]||null)});
+  if(!list.length)stream.append(h('li',{class:'do-empty'},'Waiting for verified events…'))
+}
+
+/* ---- trending strip ---- */
+const cards=new Map();
+function renderTrend(){
+  if(!trend){if(!cards.size)fill(strip,Array.from({length:4},()=>h('div',{class:'do-coin skel'})));return}
+  strip.querySelectorAll('.skel').forEach(e=>e.remove());
+  trendMeta.textContent=`Ranked by searches on CoinGecko, last 24h (popularity, not size or gains) · 7-day lines · ${trend.stale?'saved':'updated'} ${clock(trend.at)}`;
+  const keep=new Set(trend.coins.map(c=>c.id));for(const [id,c] of cards)if(!keep.has(id)){c.el.remove();cards.delete(id)}
+  trend.coins.forEach((c,i)=>{let k=cards.get(c.id);
+    if(!k){const rank=h('small',{class:'rank'}),p=h('b',{class:'px'}),ch=h('span'),vol=h('small'),fresh=h('small'),line=h('div',{class:'line'});
+      const el=h('button',{type:'button',class:'do-coin',role:'listitem',onclick:()=>selectCoin(c.id)},
+        h('span',{class:'who'},c.image?h('img',{src:c.image,alt:'',width:26,height:26,loading:'lazy',referrerpolicy:'no-referrer'}):null,h('span',{},h('b',{},c.symbol),h('small',{},c.name)),rank),p,ch,line,vol,fresh);
+      k={el,rank,p,ch,vol,fresh,line,raw:null,sp:''};cards.set(c.id,k)}
+    k.rank.textContent='#'+(i+1);k.ch.className='chg '+tone(c.chg24);k.ch.textContent=arrow(c.chg24)+' '+pct(c.chg24);
+    k.el.classList.toggle('pos',c.chg24>0);k.el.classList.toggle('neg',c.chg24<0);k.el.setAttribute('aria-pressed',String(cur.id===c.id));
+    k.vol.textContent='Vol '+usd(c.vol24);k.fresh.textContent=ago(c.updated);
+    if(!has(c.price))k.p.textContent='—';else if(k.raw===null)k.p.textContent=price(c.price);else if(c.price!==k.raw){tween(k.p,k.raw,c.price,price);energy(k.el,c.price>k.raw)}k.raw=c.price;
+    const sig=c.spark.length+':'+c.spark[c.spark.length-1];if(sig!==k.sp){k.sp=sig;fill(k.line,spark(c.spark,{color:c.spark[c.spark.length-1]>=c.spark[0]?'#14f195':'#ff3d5a'}))}
+    if(strip.children[i]!==k.el)strip.insertBefore(k.el,strip.children[i]||null)})
+}
+
+/* ---- shield ---- */
+let shieldSig='';
+function renderShield(){
+  if(cur.type==='coin'){shieldSig='';fill(shieldBox,h('p',{class:'do-empty'},cur.home?'DUST Shield checks Solana token contracts. SOL is the network’s own coin, so there is no token contract to score.':`DUST Shield reads Solana token contracts. ${m?m.name:'This coin'} is not a Solana token, so no score is shown.`),
+    h('button',{type:'button',class:'do-go small',onclick:()=>select(OFFICIAL)},'Check $DUST'));return}
+  if(!sec){fill(shieldBox,h('p',{class:'do-empty'},'Reading the contract…'));shieldSig='';return}
+  const sh=C.shield(sec,m),sig=JSON.stringify(sh.checks.map(c=>[c.points,c.value]))+sh.score+[sec.creatorPct,sec.insiders,sec.lpLocked,sec.rugged];
+  if(sig===shieldSig){const t=shieldBox.querySelector('.when');if(t)t.textContent='Checked '+clock(sh.at);return}shieldSig=sig;
+  const t=sh.score===null?'':sh.score>=80?'ok':sh.score>=60?'warn':'bad';
+  const part=(name,p,note)=>h('div',{class:'do-part'},h('div',{},h('span',{},name),h('b',{},p.of?`${p.points} / ${p.of}`:'Unknown')),meter(p.of?p.points/p.of*100:null,p.of&&p.points===p.of?'ok':p.of&&p.points/p.of>=.5?'gold':'bad'),h('small',{},note));
+  const check=c=>{const r=c.points===null?null:c.points/c.weight*100;
+    return h('details',{},h('summary',{},h('i',{class:'ev-dot '+(c.points===null?'unk':c.points===c.weight?'ok':c.points?'warn':'bad')}),h('span',{},c.label),h('span',{class:c.severe?'down':''},c.value),meter(r,r===100?'ok':r>0?'gold':'bad')),
+      h('p',{},(c.points===null?'Unknown, so left out of the score. ':`${c.points} of ${c.weight} points. `)+c.rule))};
+  fill(shieldBox,
+    h('div',{class:'do-score'},ring(sh.score,'of 100',t+' big'),h('p',{class:t},sh.label),h('small',{},`Evidence coverage ${sh.coverage}%`),meter(sh.coverage,'gold'),h('small',{class:'when'},'Checked '+clock(sh.at))),
+    h('div',{class:'do-checks'},
+      h('p',{class:'do-verdict '+(sh.severe?'down':sec.chain?'up':'')},sh.severe?'Confirmed contract risk: the creator or an authority can still restrict or dilute holders.':sec.chain?'Contract checks: no mint, freeze or transfer restriction found.':'Contract could not be read.'),
+      part('Contract security',sh.contract,'Powers still held over the token.'),part('Market maturity and ownership',sh.market,'Concentration, liquidity, holders, history. Low here means young or thin, not proof of a malicious contract.'),
+      h('h4',{},'Contract'),sh.checks.filter(c=>c.group==='contract').map(check),h('h4',{},'Maturity and ownership'),sh.checks.filter(c=>c.group==='market').map(check),
+      h('h4',{},'Also observed (not scored)'),[['Creator still holds',sec.creatorPct===null?'Unknown':sec.creatorPct.toFixed(1)+'% of supply'],['Linked insider wallets flagged',sec.insiders===null?'Unknown':String(sec.insiders)],
+        ['Liquidity pool locked',sec.lpLocked===null?'Unknown':sec.lpLocked.toFixed(0)+'%'],['RugCheck marks it rugged',sec.rugged===null?'Unknown':sec.rugged?'Yes':'No']].map(([k,v])=>h('div',{class:'do-row'},h('span',{},k),h('b',{class:v==='Yes'?'down':''},v))),
+      sh.flags.length?h('p',{class:'do-note down'},'RugCheck flags: '+sh.flags.map(f=>f.name).join(', ')):h('p',{class:'do-note'},sec.rug?'RugCheck lists no flags. That is not an audit.':'RugCheck was not reachable.')))
+}
+
+/* ---- loading a selection ---- */
+/* device-only history; the first reading is kept so change can be measured */
+function note(k,value,extra){const l=store.get(k,[]),last=l[l.length-1],now=Date.now();
+  if(!last||last.h!==value||now-last.t>36e5){l.push({t:now,h:value,...extra});store.set(k,l.length>30?[l[0],...l.slice(-29)]:l)}}
+function noteHolders(){if(sec&&has(sec.holders)&&cur.type==='sol')note('holders.'+cur.mint,sec.holders,{t10:sec.top10})}
 async function loadMarket(n){
-  try{const x=await C.market(mint);if(!current(n))return;m=x;renderMarket();renderRadar();renderShield()}
-  catch(e){if(!current(n))return;if(!m){fill(head,h('b',{},'Market data unavailable'),h('span',{},'Retrying automatically'))}else{m.stale=true;renderMarket()}}
+  try{let x;
+    if(cur.type==='coin'){const r=await C.coinRow(cur.id);x=r&&{...r,kind:'coin'}}else x=await C.market(cur.mint);
+    if(!cur_(n))return false;if(!x){if(!m)fill(head,h('b',{},'No market found'),h('span',{},cur.mint?short(cur.mint):cur.id),backButton());return false}
+    const newPool=!m||m.pool!==x.pool;m=x;if(x.kind==='sol'&&has(x.liq)&&!x.stale)note('liq.'+x.mint,x.liq);renderMarket();renderRadar();renderShield();return newPool}
+  catch(e){if(!cur_(n))return false;if(m){m.stale=true;renderHead()}else fill(head,h('b',{},'Market source busy'),h('span',{},'Retrying automatically'),backButton());return false}
 }
-async function loadSecurity(n){try{const x=await C.security(mint);if(!current(n))return;sec=x}catch(e){if(!current(n))return;sec=null}renderMarket();renderRadar();renderShield()}
+async function loadTrades(n){const pool=cur.home?solpool&&solpool.pool:cur.type==='sol'&&m&&m.pool;if(!pool)return;try{const r=await C.trades(pool,cur.home?C.SOL:cur.mint);if(!cur_(n))return;tradeList=r.list;renderRadar()}catch(e){}}
+async function loadSecurity(n){if(cur.type!=='sol')return;try{const x=await C.security(cur.mint);if(!cur_(n))return;sec=x}catch(e){return}noteHolders();renderShield();renderVisuals()}
 async function select(next){
-  mint=next;input.value='';m=null;sec=null;prevVals={};flashes={};const n=++seq;results.hidden=true;
-  fill(head,h('b',{},'Loading…'),h('span',{},short(mint)));fill(metrics);fill(shieldBox,h('p',{class:'do-empty'},'Checking…'));
-  for(const k of ['momentum','whale','holders'])fill(radar[k],h('p',{class:'do-empty'},'Loading…'));
-  chart.set([],tf,mint+'?');chartMsg.hidden=false;chartMsg.textContent='Loading price history…';
-  loadSecurity(n);await loadMarket(n);if(!current(n))return;loadChart(n);loadTrades(n)
+  cur=next;const n=++seq;clearTimeout(retryT);retry=0;m=null;sec=null;candlesNow=null;tradeList=null;shieldSig='';factSig='';printSig='';fill(walletsBox);
+  input.value='';results.hidden=true;tiles.clear();fill(metrics);
+  root.querySelector('.do-shell').classList.remove('swap');void root.offsetWidth;root.querySelector('.do-shell').classList.add('swap');
+  if(cur.type==='coin'){const r=trend&&trend.coins.find(c=>c.id===cur.id);if(r)m={...r,kind:'coin',at:trend.at,stale:trend.stale}}
+  else m=C.peekMarket(cur.mint);
+  if(cur.home&&!m){const r=C.peekCoinRow(cur.id);if(r)m={...r,kind:'coin'}}
+  renderHead();renderMarket();renderRadar();renderShield();paintTf();resetChart();
+  for(const [id,c] of cards)c.el.setAttribute('aria-pressed',String(cur.id===id));
+  const hadPool=!!target().pool||!!target().coin;
+  if(hadPool)loadChart(n);
+  if(cur.home)loadSolPool(n);
+  loadSecurity(n);await loadMarket(n);if(!cur_(n))return;
+  if(!hadPool){paintTf();loadChart(n)}
+  loadTrades(n)
 }
-async function loadPulse(){const p=await C.pulse();
-  fill(radar.pulse,p.items.length?p.items.map(i=>h('div',{class:'do-row'},h('span',{},h('small',{},i.kind+' · '+i.source),
-      i.link?ext(i.link,i.title):i.mint&&C.isAddress(i.mint)?h('button',{type:'button',class:'do-link',onclick:()=>{select(i.mint);form.scrollIntoView()}},i.title):i.title),
-    i.change!==undefined&&i.change!==null?h('b',{class:i.change>0?'up':'down'},pct(i.change)+' '+i.window):h('b',{},i.date?new Date(i.date).toLocaleDateString('en-US',{month:'short',day:'numeric'}):''))):h('p',{class:'do-empty'},'Market pulse sources are unavailable.'),
-    p.items.length?h('p',{class:'do-note'},'Third-party trends, not endorsements or recommendations.'+(p.failed?' Some sources did not respond.':'')):null)
+/* switch Solana's chart to pool candles (1m to 1D, with volume) as soon as the pool is known */
+async function loadSolPool(n){try{const p=await C.solPool();if(!p||!cur_(n))return;const changed=!solpool||solpool.pool!==p.pool;solpool=p;store.set('solpool',p);
+    if(changed){paintTf();resetChart();loadChart(n)}loadTrades(n)}catch(e){}}
+async function selectCoin(id){
+  if(id==='solana')return select(HOME);
+  const n=++seq;const r=trend&&trend.coins.find(c=>c.id===id);
+  fill(head,h('b',{},r?r.name:id),h('span',{},'Loading…'));
+  let info_=null;try{info_=await C.coin(id)}catch(e){}
+  if(!cur_(n))return;
+  const cats=info_?info_.categories.slice(0,3):[];
+  select(info_&&info_.mint?{type:'sol',mint:info_.mint,id,cats}:{type:'coin',id,cats})
 }
+async function loadTrend(){try{const t=await C.trending();if(t&&t.coins.length){trend=t;renderTrend();renderStream()}}
+  catch(e){if(trend){trend.stale=true;renderTrend()}else{trendMeta.textContent='Trending source busy · retrying';setTimeout(()=>live()&&loadTrend(),30000)}}}
+async function loadMicro(){try{const r=await C.micro();micros=r.list.map(x=>({...x,at:r.at}));renderStream()}catch(e){}}
+async function loadNews(){try{newsList=await C.news();renderStream()}catch(e){}}
+
+/* ---- wallet ---- */
+function renderWatch(){const list=store.get('watch',[]);
+  fill(watchBox,list.length?[h('h4',{},'Watched wallets (saved on this device)'),list.map(w=>h('div',{class:'do-row'},h('button',{type:'button',class:'do-link',onclick:()=>{wInput.value=w.a;scan()}},short(w.a)),
+      h('b',{},!has(w.sol)?'Scan to read balance':w.sol.toFixed(4)+' SOL'+(has(w.first)&&w.sol!==w.first?` (${w.sol>w.first?'+':''}${(w.sol-w.first).toFixed(4)} since added)`:'')),
+      h('button',{type:'button',class:'do-x','aria-label':'Stop watching '+short(w.a),onclick:()=>{store.set('watch',store.get('watch',[]).filter(x=>x.a!==w.a));renderWatch()}},'×')))]:null)}
 async function scan(){
   const a=wInput.value.trim();
   if(!C.isAddress(a)){fill(wOut,h('p',{class:'do-empty down'},'Enter a valid public Solana address. Never enter a private key or seed phrase.'));if(a.length>50||a.split(/\s+/).length>8)wInput.value='';return}
-  fill(wOut,h('p',{class:'do-empty'},'Reading public data…'));
-  try{const w=await C.wallet(a),list=(t,l)=>l.length?h('details',{},h('summary',{},h('span',{},t),h('span',{},String(l.length))),h('p',{},l.slice(0,25).map(x=>`${x.symbol} ${x.value===null?'(no price)':usd(x.value)}`).join(' · '))):row(t,'0');
+  fill(wOut,h('div',{class:'do-loading inline'},h('i'),h('p',{},'Reading public data…')));
+  try{const w=await C.wallet(a,rInput.value.trim()),H=w.holdings,row=(k,v,c)=>h('div',{class:'do-row'},h('span',{},k),h('b',{class:c},v));
+    const big=(k,v,f,sub)=>{const b=h('b');if(has(v))tween(b,0,v,f);else b.textContent='—';return h('div',{class:'do-metric'},h('span',{},k),b,h('small',{},sub||''))};
+    const list=(t,l)=>l.length?h('details',{},h('summary',{},h('span',{},t),h('span',{},String(l.length))),h('p',{},l.slice(0,30).map(x=>`${x.symbol} ${x.value===null?'(no price)':usd(x.value)}`).join(' · '))):row(t,'0');
+    const colors=['#f2cf72','#14f195','#38c6ff','#b98cff','#ff9d5c','#ff3d5a'];
+    const watch=store.get('watch',[]),known=watch.find(x=>x.a===a);if(known){known.sol=w.sol;if(!has(known.first))known.first=w.sol;store.set('watch',watch)}
     fill(wOut,h('div',{class:'do-metrics'},
-        metric('wsol','SOL balance',w.sol.toFixed(4),'Solana RPC'),metric('wtot','Estimated value',usd(w.total),`${w.priceable} of ${w.tokens.length} tokens priced`),
-        metric('wrent','Recoverable rent (est.)',w.rent.toFixed(4)+' SOL',w.solPrice?'≈ '+usd(w.rent*w.solPrice):'','rent'),
-        metric('wtop','Largest position',w.topShare===null?'—':w.topShare.toFixed(0)+'%','of priced value')),
-      row('Token holdings',String(w.tokens.length)),row('Empty token accounts',String(w.zero)),row('  likely closable by owner',String(w.closable)),
-      w.blocked?row('  not closable (frozen, fees or other authority)',String(w.blocked)):null,w.review?row('  need review',String(w.review)):null,
-      list('Tokens under $1',w.small),list('Unpriced tokens',w.unpriced),list('Possibly unsolicited — do not interact',w.suspicious),
-      h('p',{class:'do-note'},'Low-value tokens are not recoverable SOL: selling them needs a market and fees. Estimates only; nothing was signed or changed.'))
-  }catch(e){fill(wOut,h('p',{class:'do-empty down'},'Could not read this wallet right now. Try again in a minute.'))}
+        big('SOL balance',w.sol,v=>v.toFixed(4),'Solana RPC'),
+        big(H?'Estimated value':'SOL value',H?H.total:w.solValue,usd,H?`${H.priced} of ${H.tokens.length} tokens priced`:'CoinGecko price'),
+        H?big('Recoverable rent (est.)',H.rent,v=>v.toFixed(4)+' SOL',has(w.solPrice)?'≈ '+usd(H.rent*w.solPrice):''):null,
+        H&&H.slices.length?big('Largest position',H.slices[0].pct,v=>v.toFixed(0)+'%',H.slices[0].symbol):null),
+      H&&H.slices.length?h('div',{class:'do-dist'},h('div',{class:'bar',role:'img','aria-label':'Portfolio distribution: '+H.slices.map(x=>x.symbol+' '+x.pct.toFixed(0)+'%').join(', ')},H.slices.map((x,i)=>{const e=h('i');e.style.width=x.pct+'%';e.style.background=colors[i];return e})),
+        h('p',{},H.slices.map((x,i)=>{const d=h('em');d.style.background=colors[i];return h('span',{},d,x.symbol+' '+x.pct.toFixed(0)+'%')}))):null,
+      H?[row('Token holdings',String(H.tokens.length)),row('Empty token accounts',String(H.zero)),row('Likely closable by owner',String(H.closable),H.closable?'up':''),
+          H.blocked?row('Not closable (frozen, fees or other authority)',String(H.blocked)):null,H.review?row('Need review',String(H.review)):null,
+          list('Forgotten balances under $1',H.small),list('Unpriced (may be unsolicited, do not interact)',H.unpriced),
+          h('p',{class:'do-note'},'Low-value tokens are not recoverable SOL: selling them needs a market and fees.')]
+        :h('p',{class:'do-note'},'Token holdings and recoverable rent need your own RPC URL (see above).'),
+      known?null:h('button',{type:'button',class:'do-go small',onclick:e=>{const l=store.get('watch',[]).filter(x=>x.a!==a);l.push({a,sol:w.sol,first:w.sol});store.set('watch',l.slice(-5));e.target.remove();renderWatch()}},'Watch this wallet'),
+      h('p',{class:'do-note'},'Estimates only. Nothing was signed or changed.'));
+    renderWatch()
+  }catch(e){fill(wOut,h('p',{class:'do-empty down'},/https/.test(e.message)?e.message:'Could not read this wallet right now. Check the address or your RPC URL and try again.'))}
 }
+
 form.addEventListener('submit',async e=>{e.preventDefault();const q=input.value.trim();if(!q)return;
-  if(C.isAddress(q)){select(q);return}
+  if(C.isAddress(q)){select({type:'sol',mint:q});return}
   results.hidden=false;fill(results,h('p',{class:'do-empty'},'Searching…'));
-  try{const l=await C.search(q);fill(results,l.length?l.map(t=>h('button',{type:'button',onclick:()=>{select(t.address);input.value=''}},h('span',{},h('b',{},t.symbol),' '+t.name,t.address===C.OFFICIAL?h('em',{class:'ok'},' Official $DUST'):null),h('small',{},short(t.address)+' · market cap '+usd(t.mcap)+' · liquidity '+(t.liq?usd(t.liq):'not reported')))):h('p',{class:'do-empty'},'No Solana token found. Try the contract address.'),
+  try{const l=await C.search(q);fill(results,l.length?l.map(t=>h('button',{type:'button',onclick:()=>select({type:'sol',mint:t.address})},h('span',{},h('b',{},t.symbol),' '+t.name,t.address===C.OFFICIAL?h('em',{class:'ok'},' Official $DUST'):null),h('small',{},short(t.address)+' · FDV '+usd(t.fdv)+' · liquidity '+(t.liq?usd(t.liq):'not reported')))):h('p',{class:'do-empty'},'No Solana token found. Try the contract address.'),
       l.length?h('p',{class:'do-note'},'Names and symbols can be copied. Check the contract.'):null)}
-  catch(err){fill(results,h('p',{class:'do-empty'},'Search is unavailable right now. Paste a contract address instead.'))}});
+  catch(err){fill(results,h('p',{class:'do-empty'},'Search is busy right now. Paste a contract address instead.'))}});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')results.hidden=true});
 document.addEventListener('click',e=>{if(!form.contains(e.target))results.hidden=true});
+/* soft light that follows the pointer across the glass */
+if(!still)root.addEventListener('pointermove',e=>{const el=e.target.closest&&e.target.closest('.do-metric,.do-coin');if(!el)return;const r=el.getBoundingClientRect();el.style.setProperty('--mx',(e.clientX-r.left)+'px');el.style.setProperty('--my',(e.clientY-r.top)+'px')},{passive:true});
 
-/* ---- start only when near the screen; pause when hidden or off screen ---- */
-let started=false;
-const live=()=>visible&&!document.hidden;
-new IntersectionObserver(es=>{visible=es[0].isIntersecting;root.classList.toggle('idle',!visible);
-  if(visible&&!started){started=true;select(mint);loadPulse();
-    timers=[setInterval(()=>live()&&loadMarket(seq),20000),setInterval(()=>live()&&loadChart(seq),45000),setInterval(()=>live()&&loadTrades(seq),90000),
-      setInterval(()=>live()&&loadSecurity(seq),200000),setInterval(()=>live()&&loadPulse(),300000)]}},{rootMargin:'300px'}).observe(root);
+/* ---- start when near the screen; pause when hidden or off screen ---- */
+function start(){
+  if(started)return;started=true;
+  C.ready.then(()=>{trend=C.peekTrending();renderTrend();select(HOME);renderWatch();loadTrend();loadNews();loadMicro();setInterval(()=>live()&&loadMicro(),310000);
+    setInterval(()=>live()&&loadMarket(seq),30000);setInterval(()=>live()&&loadChart(seq),60000);setInterval(()=>live()&&loadTrades(seq),120000);
+    setInterval(()=>live()&&loadSecurity(seq),200000);setInterval(()=>live()&&loadTrend(),130000);setInterval(()=>live()&&loadNews(),600000)})}
+new IntersectionObserver(es=>{visible=es[0].isIntersecting;root.classList.toggle('idle',!visible);if(visible)start()},{rootMargin:'500px'}).observe(root);
 })();

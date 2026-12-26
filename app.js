@@ -36,26 +36,4 @@ function frame(t){raf=requestAnimationFrame(frame);if(t-last<33)return;if(scroll
 if(!still){size();let w=innerWidth;addEventListener('resize',()=>{if(innerWidth!==w){w=innerWidth;size()}});raf=requestAnimationFrame(frame);
   document.addEventListener('visibilitychange',()=>{cancelAnimationFrame(raf);if(!document.hidden)raf=requestAnimationFrame(frame)})}
 
-/* live data: shows only what a source actually returns */
-const set=(k,v)=>{const e=document.querySelector(`[data-k="${k}"]`);if(e)e.textContent=v};
-const usd=n=>n>=1e6?'$'+(n/1e6).toFixed(2)+'M':n>=1e3?'$'+(n/1e3).toFixed(2)+'K':'$'+n.toFixed(2);
-const get=async u=>{const r=await fetch(u,{signal:AbortSignal.timeout(12000)});if(!r.ok)throw 0;return r.json()};
-const num=v=>v!==undefined&&v!==null&&v!==''&&isFinite(+v);
-async function load(){
-  const [dx,rc]=await Promise.allSettled([get('https://api.dexscreener.com/latest/dex/tokens/'+MINT),get(`https://api.rugcheck.xyz/v1/tokens/${MINT}/report`)]);
-  const p=dx.status==='fulfilled'?(dx.value.pairs||[])[0]:null,r=rc.status==='fulfilled'?rc.value:null;
-  set('mcap',p&&num(p.marketCap)?usd(+p.marketCap):'Unavailable');
-  set('price',p&&num(p.priceUsd)?'$'+(+p.priceUsd).toPrecision(3):'Unavailable');
-  set('vol',p&&p.volume&&num(p.volume.h24)?usd(+p.volume.h24):'Unavailable');
-  let liq=p&&p.liquidity&&num(p.liquidity.usd)?+p.liquidity.usd:null;
-  set('liq',liq!==null?usd(liq):'Not reported');
-  set('holders',r&&num(r.totalHolders)?String(r.totalHolders):'Unavailable');
-  let cur=null;const m=r&&(r.markets||[]).find(x=>x.marketType==='pump_fun');
-  if(m&&m.lp&&num(m.lp.base))cur=Math.max(0,Math.min(100,(793100000-m.lp.base)/793100000*100));
-  set('curve',cur!==null?cur.toFixed(1)+'%':'Unavailable');
-  document.querySelector('[data-k="bar"]').style.width=(cur||0)+'%';
-  const ok=[p&&'DEX Screener',r&&'RugCheck'].filter(Boolean);
-  $('.updated').textContent=ok.length?`Last updated ${new Date().toLocaleString()} from ${ok.join(' and ')}. Refreshes every 60 seconds.`:'Live sources could not be reached. Use the links above.';
-}
-load();setInterval(()=>{if(!document.hidden)load()},60000);
 })();
