@@ -352,7 +352,7 @@ async function select(next){
 }
 /* switch Solana's chart to pool candles (1m to 1D, with volume) as soon as the pool is known */
 async function loadSolPool(n){try{const p=await C.solPool();if(!p||!cur_(n))return;const changed=!solpool||solpool.pool!==p.pool;solpool=p;store.set('solpool',p);
-    if(changed){paintTf();resetChart();loadChart(n)}loadTrades(n)}catch(e){}}
+    if(changed){paintTf();resetChart();loadChart(n)}loadTrades(n)}catch(e){setTimeout(()=>cur_(n)&&loadSolPool(n),15000)}}
 async function selectCoin(id){
   if(id==='solana')return select(HOME);
   const n=++seq;const r=trend&&trend.coins.find(c=>c.id===id);
