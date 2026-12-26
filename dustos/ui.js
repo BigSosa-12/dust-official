@@ -155,7 +155,7 @@ async function loadChart(n){
 /* fetch the other intervals quietly so a tap paints at once */
 let warmed='';
 function prefetch(n,t){const id=n+':'+(t.pool||t.coin);if(warmed===id)return;warmed=id;
-  for(const k of ['15m','1H','5m','4H','1D','1m','30m'])if(k!==tf&&C.supported(t).includes(k)&&!(t.coin?['1m','5m','15m']:['30m']).includes(k))C.candles(t,k,8).catch(()=>{})}
+  for(const k of ['1H','1D'])if(k!==tf&&C.supported(t).includes(k)&&!(t.coin?['1m','5m','15m']:['30m']).includes(k))C.candles(t,k,8).catch(()=>{})}
 function again(n){clearTimeout(retryT);retryT=setTimeout(()=>cur_(n)&&loadChart(n),Math.min(60000,6000*2**retry++))}
 
 /* ---- metrics: persistent tiles so numbers can move ---- */

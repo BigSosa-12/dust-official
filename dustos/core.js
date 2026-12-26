@@ -32,7 +32,7 @@ async function persist(k,entry){if(!db||!key)return;try{
   db.transaction('r','readwrite').objectStore('r').put({at:entry.at,iv,body},k)}catch(e){}}
 
 /* ---- scheduler: per host, short bursts then the free limit, priority order, dedupe, backoff, stale fallback ---- */
-const RATE={'api.geckoterminal.com':[2500,5],'api.coingecko.com':[4000,4],'api.rugcheck.xyz':[700,2],'solana-rpc.publicnode.com':[350,3],'solana.com':[1000,1]};
+const RATE={'api.geckoterminal.com':[3000,5],'api.coingecko.com':[4000,4],'api.rugcheck.xyz':[700,2],'solana-rpc.publicnode.com':[350,3],'solana.com':[1000,1]};
 const BACKGROUND=7;/* prefetches only run while there is spare allowance for taps */
 const lanes={},inflight=new Map(),queued=new Map();
 function enqueue(host,prio,job,k){const [,burst]=RATE[host]||[500,2],l=lanes[host]||(lanes[host]={q:[],tokens:burst,t:Date.now(),hold:0,fails:0,timer:0});
