@@ -177,7 +177,9 @@ function shield(sec,m,now=Date.now()){
   const age=m&&known(m.created)?(now-m.created)/864e5:null,n=m&&known(m.buys)&&known(m.sells)?m.buys+m.sells:null;
   add('market','act','Track record',10,age!==null&&n!==null?(age>=30?5:age>=7?3:0)+(n>=500?5:n>=50?3:0):null,age!==null&&n!==null?`${age<1?Math.max(1,Math.round(age*24))+' h':Math.floor(age)+' d'} old · ${n} swaps in 24h`:'Unknown','Age ≥30d 5 (≥7d 3) plus 24h swaps ≥500 5 (≥50 3).');
   const have=C.filter(c=>c.points!==null),cover=have.reduce((s,c)=>s+c.weight,0);
-  let score=cover>=70?Math.round(have.reduce((s,c)=>s+c.points,0)/cover*100):null;
+  /* contract, concentration and liquidity evidence are essential: without them no score, so a gap can never raise one */
+  const essential=['mint','freeze','conc','liq'].every(id=>C.some(c=>c.id===id&&c.points!==null));
+  let score=cover>=70&&essential?Math.round(have.reduce((s,c)=>s+c.points,0)/cover*100):null;
   const severe=C.some(c=>c.severe);if(score!==null&&severe)score=Math.min(score,40);
   const label=score===null?'Insufficient data':score>=80?'Fewer risk flags':score>=60?'Use caution':'High risk factors';
   const part=g=>{const k=C.filter(c=>c.group===g&&c.points!==null);return {points:k.reduce((s,c)=>s+c.points,0),of:k.reduce((s,c)=>s+c.weight,0)}};
