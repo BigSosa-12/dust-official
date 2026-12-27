@@ -87,6 +87,11 @@ const sources=h('p',{class:'do-note do-src'},ext('https://www.coingecko.com','Da
 const rail=h('nav',{class:'do-rail','aria-label':'Official $DUST links'},h('span',{},'$DUST'),
   [['pump','Pump.fun','https://pump.fun/coin/'],['dex','DEX Screener','https://dexscreener.com/solana/'],['gmgn','GMGN','https://gmgn.ai/sol/token/'],['scan','Solscan','https://solscan.io/token/'],['rug','RugCheck','https://rugcheck.xyz/tokens/']]
     .map(([k,label,base])=>h('a',{class:'r-'+k,href:base+C.OFFICIAL,target:'_blank',rel:'noopener'},label)));
+const art=window.DustArt,globe=art.globe(),vault=art.vault();
+const feedLine=h('p',{class:'do-feed','data-s':'connecting','aria-live':'off'},h('i'),h('span',{},'Connecting to the Solana live feed…')),flowLine=h('p',{class:'do-flow'});
+const globeBox=h('section',{class:'do-globe'},globe.el,feedLine,flowLine);
+const vaultNote=h('p',{},'Scan a public wallet above and the vault opens with the reading. It never asks you to connect or sign.');
+const vaultBox=h('section',{class:'do-vault'},vault.el,vaultNote);
 const zone=(title,id,...kids)=>h('section',{class:'do-zone'},h('h3',{},title,id?info(id):null),...kids);
 fill(root,
   h('p',{class:'kicker'},'DUST OS'),h('h2',{},'DUST Intelligence'),
@@ -96,6 +101,7 @@ fill(root,
     h('div',{class:'do-chartrow'},h('div',{class:'do-chartwrap'},h('div',{class:'do-bar'},tfBar,rangeBar,h('div',{class:'do-zoom'},h('button',{type:'button','aria-label':'Zoom in',onclick:()=>chart.zoom(1/1.3)},'+'),h('button',{type:'button','aria-label':'Zoom out',onclick:()=>chart.zoom(1.3)},'−'))),
       h('div',{class:'do-stage'},chartBox,loader,embed),status,chartNote),rail),
     metrics,
+    globeBox,
     zone('Intelligence Radar','radar',meters,narrBox,facts,walletsBox,stream),
     zone('DUST Shield','shield',shieldBox),
     zone('Wallet Intelligence','wallet',
@@ -103,6 +109,7 @@ fill(root,
       h('details',{class:'do-own'},h('summary',{},'Show token holdings and recoverable rent'),
         h('p',{class:'do-note'},'Free public nodes do not allow token lists from a web page. To see them, paste an RPC URL from your own provider account. It stays in this browser tab only and is used only to read. Then press Scan.'),rInput),
       wOut,watchBox),
+    vaultBox,
     sources));
 const chart=window.DustChart(chartBox);
 
@@ -147,7 +154,7 @@ async function loadChart(n){
   if(!t.coin&&!t.pool){showLoading('No pool found for this token, so there is no price history.');return}
   try{const r=await C.candles(t,want);if(!cur_(n)||want!==tf)return;
     if(!r.list.length){if(!candlesNow)showLoading('No trades recorded for this interval yet.');return}
-    showCandles(r);if(r.stale)again(n);else{retry=0;prefetch(n,t)}}
+    showCandles(r);if(last&&t.pool===last.pool&&Date.now()-last.at<60000)liveCandle(last.price,Date.now());if(r.stale)again(n);else{retry=0;prefetch(n,t)}}
   catch(e){if(!cur_(n)||want!==tf)return;
     if(candlesNow){status.className='do-status stale';status.textContent='Source busy · keeping the last chart · retrying'}else{showLoading('The data source is busy. Retrying automatically…');fallback()}
     again(n)}
@@ -184,12 +191,12 @@ function backButton(){return h('span',{class:'do-jump'},cur.home?null:h('button'
   cur.mint===C.OFFICIAL?null:h('button',{type:'button',class:'do-back do-dustbtn',onclick:()=>select(OFFICIAL)},'$DUST chart'))}
 function renderMarket(){
   renderHead();if(!m)return;
-  const src=m.kind==='coin'?'CoinGecko':'GeckoTerminal',closes=candlesNow&&candlesNow.length>1?candlesNow.slice(-48).map(c=>c.c):m.spark,vols=candlesNow&&candlesNow[0]&&candlesNow[0].v!==null?candlesNow.slice(-24).map(c=>c.v):null;
-  tile('price','Price',m.price,price,{src,learn:'price',viz:closes?spark(closes):null});
-  tile('chg','24h change',m.chg24,pct,{src:src,cls:tone(m.chg24),viz:has(m.chg1)?h('span',{class:'do-pill '+tone(m.chg1)},arrow(m.chg1)+' '+pct(m.chg1)+' in 1h'):null});
+  const src=m.kind==='coin'?'CoinGecko':'GeckoTerminal',lsrc=m.live?'Live chain':src,closes=candlesNow&&candlesNow.length>1?candlesNow.slice(-48).map(c=>c.c):m.spark,vols=candlesNow&&candlesNow[0]&&candlesNow[0].v!==null?candlesNow.slice(-24).map(c=>c.v):null;
+  tile('price','Price',m.price,price,{src:lsrc,learn:'price',viz:closes?spark(closes):null});
+  tile('chg','24h change',m.chg24,pct,{src:m.live?'from live price':src,cls:tone(m.chg24),viz:has(m.chg1)?h('span',{class:'do-pill '+tone(m.chg1)},arrow(m.chg1)+' '+pct(m.chg1)+' in 1h'):null});
   tile('vol','24h volume',m.vol24,usd,{src,viz:vols&&vols.length>1?bars(vols):null});
-  tile('mcap','Market cap',m.mcap,usd,{src,learn:'mcap'});
-  tile('fdv','FDV',m.fdv,usd,{src,learn:'fdv'});
+  tile('mcap','Market cap',m.mcap,usd,{src:m.live?'from live price':src,learn:'mcap'});
+  tile('fdv','FDV',m.fdv,usd,{src:m.live?'from live price':src,learn:'fdv'});
   if(m.kind==='coin'){
     const pos=has(m.high)&&has(m.low)&&m.high>m.low?(m.price-m.low)/(m.high-m.low)*100:null;
     tile('range','Position in 24h range',pos,v=>v.toFixed(0)+'%',{src:has(pos)?usd(m.low)+' – '+usd(m.high):'',viz:meter(pos)});
@@ -372,6 +379,51 @@ function renderShield(){
       sh.flags.length?h('p',{class:'do-note down'},'RugCheck flags: '+sh.flags.map(f=>f.name).join(', ')):h('p',{class:'do-note'},sec.rug?'RugCheck lists no flags. That is not an audit.':'RugCheck was not reachable.')))
 }
 
+/* ---- live chain events ---- */
+const LV=window.DustLive;let last=null,watching=null,drawT=0,radarT=0,seenTicks=0;
+const solPrice=()=>(cur.home&&m&&m.price)||(C.peekCoinRow('solana')||{}).price||(LV.info().solUsd);
+/* the SOL pool is always followed: it is the home chart and prices every SOL-quoted pool */
+async function followSol(){if(!solpool||LV.has(solpool.pool))return;const p=solPrice();if(p)await LV.watch(solpool.pool,C.SOL,p,{sol:true})}
+async function follow(){
+  await followSol();
+  const home=solpool&&solpool.pool,pool=cur.home?home:target().pool,mint=cur.home?C.SOL:cur.mint;
+  if(watching&&watching!==pool){LV.unwatch(watching);watching=null;flowLine.textContent=''}
+  if(!pool||pool===home){feedNote();return}
+  if(m&&m.pool===pool&&m.price&&!LV.has(pool)){const ok=await LV.watch(pool,mint,m.price);if(ok)watching=pool;if((target().pool)!==pool){LV.unwatch(pool);watching=null}}
+  feedNote()}
+function feedNote(){
+  const i=LV.info(),pool=cur.home?solpool&&solpool.pool:target().pool,on=pool&&LV.has(pool),age=i.lastEvent?Math.max(0,Math.round((Date.now()-i.lastEvent)/1000)):null;
+  feedLine.dataset.s=on&&i.state==='live'?'live':i.state==='connecting'?'connecting':'poll';
+  feedLine.lastChild.textContent=(on&&i.state==='live'?`Live from the Solana chain · ${int(i.events)} readings · last ${age===null?'—':age+'s'} ago${i.solUsd?' · SOL $'+i.solUsd.toFixed(2):''}`
+    :i.state==='connecting'?'Connecting to the Solana live feed…':`No live stream for this pool type · checking every 15–30 s${i.solUsd?' · SOL live $'+i.solUsd.toFixed(2):''}`)}
+/* apply a chain price to everything that is computed from price */
+function withPrice(x,p){
+  if(!x||!x.price)return x;const r=p/x.price,o={...x,price:p,live:true,stale:false,at:Date.now()};
+  if(has(x.chg24)&&x.chg24>-100)o.chg24=(p/(x.price/(1+x.chg24/100))-1)*100;
+  if(has(x.chg1)&&x.chg1>-100)o.chg1=(p/(x.price/(1+x.chg1/100))-1)*100;
+  for(const k of ['mcap','fdv'])if(has(x[k]))o[k]=x[k]*r;
+  if(has(x.high))o.high=Math.max(x.high,p);if(has(x.low))o.low=Math.min(x.low,p);return o}
+function liveCandle(p,at){
+  const t=target();if(!candlesNow||!candlesNow.length||!t.pool)return;
+  const span=C.TF[tf]*1000,b=Math.floor(at/span)*span,c=candlesNow[candlesNow.length-1];if(b<c.t||Math.abs(p/c.c-1)>.5)return;
+  candlesNow=b===c.t?[...candlesNow.slice(0,-1),{...c,h:Math.max(c.h,p),l:Math.min(c.l,p),c:p}]:[...candlesNow,{t:b,o:p,h:p,l:p,c:p,v:c.v===null?null:0}];
+  chart.set(candlesNow,tf,(cur.mint||cur.id))}
+function paintLive(){
+  drawT=0;if(!last||!m||!live())return;const pool=cur.home?solpool&&solpool.pool:target().pool;if(last.pool!==pool)return;
+  if(Math.abs(last.price/m.price-1)>1e-9){m=withPrice(m,last.price);renderMarket();liveCandle(last.price,last.at);if(Date.now()-radarT>3000){radarT=Date.now();renderRadar()}}}
+LV.on((type,x)=>{
+  if(type==='status'){feedNote();return}
+  const pool=cur.home?solpool&&solpool.pool:target().pool;if(x.pool!==pool)return;
+  seenTicks++;last=x;if(has(x.prev)&&x.price!==x.prev){globe.pulse(x.price>x.prev);status.className='do-status';status.textContent='Live chain price · '+clock(x.at)}
+  if(x.cp&&(x.flow.buys||x.flow.sells)){const f=x.flow,net=f.buy-f.sell;
+    fill(flowLine,'Seen live since you opened it: ',h('b',{class:'up'},`${f.buys} buy${f.buys===1?'':'s'} ${usd(f.buy)}`),' · ',h('b',{class:'down'},`${f.sells} sell${f.sells===1?'':'s'} ${usd(f.sell)}`),' · net ',h('b',{class:net>=0?'up':'down'},(net>=0?'+':'−')+usd(Math.abs(net))),
+      x.trade&&x.trade.usd>=1000?h('em',{},` · large ${x.trade.side} ${usd(x.trade.usd)}`):null)}
+  feedNote();if(!drawT)drawT=setTimeout(paintLive,600)});
+/* trending pool cards: one combined request for all visible prices */
+async function cardPrices(){
+  const show=hotList.filter(x=>x.pool&&slots.includes(x.id));if(!show.length)return;
+  try{const got=await C.multi(show.map(x=>x.pool));for(const x of show){const n=got.get(x.pool);if(n&&n.price>0){x.spark=x.spark&&x.spark.length?[...x.spark.slice(0,-1),n.price]:x.spark;Object.assign(x,n)}}renderTrend()}catch(e){}}
+
 /* ---- loading a selection ---- */
 /* device-only history; the first reading is kept so change can be measured */
 function note(k,value,extra){const l=store.get(k,[]),last=l[l.length-1],now=Date.now();
@@ -381,13 +433,14 @@ async function loadMarket(n){
   try{let x;
     if(cur.type==='coin'){const r=await C.coinRow(cur.id);x=r&&{...r,kind:'coin'}}else x=await C.market(cur.mint);
     if(!cur_(n))return false;if(!x){if(!m)fill(head,h('b',{},'No market found'),h('span',{},cur.mint?short(cur.mint):cur.id),backButton());return false}
-    const newPool=!m||m.pool!==x.pool;m=x;if(x.kind==='sol'&&has(x.liq)&&!x.stale)note('liq.'+x.mint,x.liq);renderMarket();renderRadar();renderShield();return newPool}
+    const newPool=!m||m.pool!==x.pool;const tp=cur.home?solpool&&solpool.pool:target().pool;
+    m=last&&last.pool===tp&&Date.now()-last.at<60000?withPrice(x,last.price):x;if(x.kind==='sol'&&has(x.liq)&&!x.stale)note('liq.'+x.mint,x.liq);renderMarket();renderRadar();renderShield();follow();return newPool}
   catch(e){if(!cur_(n))return false;if(m){m.stale=true;renderHead()}else fill(head,h('b',{},'Market source busy'),h('span',{},'Retrying automatically'),backButton());return false}
 }
 async function loadTrades(n){const pool=cur.home?solpool&&solpool.pool:cur.type==='sol'&&m&&m.pool;if(!pool)return;try{const r=await C.trades(pool,cur.home?C.SOL:cur.mint);if(!cur_(n))return;tradeList=r.list;renderRadar()}catch(e){}}
 async function loadSecurity(n){if(cur.type!=='sol')return;try{const x=await C.security(cur.mint);if(!cur_(n))return;sec=x}catch(e){return}noteHolders();renderShield();renderVisuals()}
 async function select(next){
-  cur=next;const n=++seq;clearTimeout(retryT);retry=0;m=null;sec=null;candlesNow=null;tradeList=null;shieldSig='';factSig='';printSig='';fill(walletsBox);
+  cur=next;const n=++seq;last=null;flowLine.textContent='';clearTimeout(retryT);retry=0;m=null;sec=null;candlesNow=null;tradeList=null;shieldSig='';factSig='';printSig='';fill(walletsBox);
   input.value='';results.hidden=true;tiles.clear();fill(metrics);
   root.querySelector('.do-shell').classList.remove('swap');void root.offsetWidth;root.querySelector('.do-shell').classList.add('swap');
   if(cur.type==='coin'){const r=trend&&trend.coins.find(c=>c.id===cur.id);if(r)m={...r,kind:'coin',at:trend.at,stale:trend.stale}}
@@ -428,7 +481,7 @@ function renderWatch(){const list=store.get('watch',[]);
 async function scan(){
   const a=wInput.value.trim();
   if(!C.isAddress(a)){fill(wOut,h('p',{class:'do-empty down'},'Enter a valid public Solana address. Never enter a private key or seed phrase.'));if(a.length>50||a.split(/\s+/).length>8)wInput.value='';return}
-  fill(wOut,h('div',{class:'do-loading inline'},h('i'),h('p',{},'Reading public data…')));
+  vault.set(false);fill(wOut,h('div',{class:'do-loading inline'},h('i'),h('p',{},'Reading public data…')));
   try{const w=await C.wallet(a,rInput.value.trim()),H=w.holdings,row=(k,v,c)=>h('div',{class:'do-row'},h('span',{},k),h('b',{class:c},v));
     const big=(k,v,f,sub)=>{const b=h('b');if(has(v))tween(b,0,v,f);else b.textContent='—';return h('div',{class:'do-metric'},h('span',{},k),b,h('small',{},sub||''))};
     const list=(t,l)=>l.length?h('details',{},h('summary',{},h('span',{},t),h('span',{},String(l.length))),h('p',{},l.slice(0,30).map(x=>`${x.symbol} ${x.value===null?'(no price)':usd(x.value)}`).join(' · '))):row(t,'0');
@@ -448,7 +501,7 @@ async function scan(){
         :h('p',{class:'do-note'},'Token holdings and recoverable rent need your own RPC URL (see above).'),
       known?null:h('button',{type:'button',class:'do-go small',onclick:e=>{const l=store.get('watch',[]).filter(x=>x.a!==a);l.push({a,sol:w.sol,first:w.sol});store.set('watch',l.slice(-5));e.target.remove();renderWatch()}},'Watch this wallet'),
       h('p',{class:'do-note'},'Estimates only. Nothing was signed or changed.'));
-    renderWatch()
+    renderWatch();vault.set(true);vaultNote.textContent=H?`Vault open: about ${H.rent.toFixed(4)} SOL of rent looks recoverable from ${H.closable} empty account${H.closable===1?'':'s'}. Estimate only; nothing was moved.`:`Vault open: ${w.sol.toFixed(4)} SOL read from the public chain. Add your own RPC above to see recoverable rent.`
   }catch(e){fill(wOut,h('p',{class:'do-empty down'},/https/.test(e.message)?e.message:'Could not read this wallet right now. Check the address or your RPC URL and try again.'))}
 }
 
@@ -466,7 +519,7 @@ if(!still)root.addEventListener('pointermove',e=>{const el=e.target.closest&&e.t
 /* ---- start when near the screen; pause when hidden or off screen ---- */
 function start(){
   if(started)return;started=true;
-  C.ready.then(()=>{trend=C.peekTrending();renderTrend();select(HOME);renderWatch();loadTrend();loadHot();loadNews();loadMicro();setInterval(rotate,4000);setInterval(()=>live()&&loadHot(),90000);setInterval(()=>live()&&loadMicro(),310000);
+  C.ready.then(()=>{LV.start();setInterval(()=>live()&&follow(),7000);setInterval(()=>live()&&feedNote(),1000);setInterval(()=>live()&&cardPrices(),30000);trend=C.peekTrending();renderTrend();select(HOME);renderWatch();loadTrend();loadHot();loadNews();loadMicro();setInterval(rotate,4000);setInterval(()=>live()&&loadHot(),90000);setInterval(()=>live()&&loadMicro(),310000);
     setInterval(()=>live()&&loadMarket(seq),30000);setInterval(()=>live()&&loadChart(seq),15000);setInterval(()=>live()&&loadTrades(seq),120000);
     setInterval(()=>live()&&loadSecurity(seq),200000);setInterval(()=>live()&&loadTrend(),130000);setInterval(()=>live()&&loadNews(),600000)})}
 /* begin loading with the page, so data is ready before the visitor scrolls here */

@@ -215,6 +215,8 @@ function poolCoins(r,isNew,from=0){const toks=tokenMap(r.data.included);return (
   return {id:'sol:'+mint,mint,symbol:t.symbol||String(a.name).split(' / ')[0],name:t.name||String(a.name).split(' / ')[0],image:safeImg(t.image_url),price,chg24:num(ch.h24),vol24,liq,spark,pool:a.address,dex,
     rank:isNew?null:from+at+1,updated:r.at,born:a.pool_created_at?Date.parse(a.pool_created_at):null,src:/pump/.test(dex)?'pump':isNew?'new':'sol'}})
   .filter(x=>x.price>0&&x.mint!==SOL&&x.mint!==USDC&&!/^(USDC|USDT|SOL|WSOL)$/i.test(x.symbol)&&x.liq>=3000&&x.vol24>=(isNew?3000:15000))}
+async function multi(pools){const r=await request(`${GT}/networks/solana/pools/multi/${pools.join(',')}`,{ttl:20000,prio:6,save:false});
+  return new Map((r.data.data||[]).map(p=>{const a=p.attributes;return [a.address,{price:num(a.base_token_price_usd),chg24:num(a.price_change_percentage&&a.price_change_percentage.h24),vol24:num(a.volume_usd&&a.volume_usd.h24),updated:r.at}]}))}
 async function hot(){const u=`${GT}/networks/solana/`,get=q=>request(u+q,{ttl:75000,prio:3,save:false});
   const r=await Promise.allSettled([get('trending_pools?include=base_token'),get('trending_pools?include=base_token&page=2'),get('new_pools?include=base_token')]);
   const out=new Map();r.forEach((x,i)=>{if(x.status==='fulfilled')for(const coin of poolCoins(x.value,i===2,i===1?((r[0].value&&r[0].value.data.data)||[]).length:0))if(!out.has(coin.id))out.set(coin.id,coin)});
@@ -300,6 +302,6 @@ async function wallet(owner,ownRpc){
     slices:total>0?[{symbol:'SOL',value:out.solValue||0},...tokens.filter(t=>t.value>0)].sort((a,b)=>b.value-a.value).slice(0,6).map(t=>({symbol:t.symbol,pct:t.value/total*100})):[]};
   return out}
 
-window.DustCore={hot,OFFICIAL,OFFICIAL_POOL,SOL,solPool,peekCoinRow,TF,ready,isAddress,search,market,peekMarket,supported,aggregate,candles,peekCandles,parseCandles,trades,
+window.DustCore={multi,hot,OFFICIAL,OFFICIAL_POOL,SOL,solPool,peekCoinRow,TF,ready,isAddress,search,market,peekMarket,supported,aggregate,candles,peekCandles,parseCandles,trades,
   trending,peekTrending,coin,coinRow,security,shield,momentum,breakout,flow,wallets,buyerAccel,narrative,micro,pickMicro,largeThreshold,news,wallet,classify,request,peek};
 })();
