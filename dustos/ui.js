@@ -90,7 +90,7 @@ const rail=h('nav',{class:'do-rail','aria-label':'Official $DUST links'},h('span
 const art=window.DustArt,globe=art.globe(),vault=art.vault();
 const feedLine=h('p',{class:'do-feed','data-s':'connecting','aria-live':'off'},h('i'),h('span',{},'Connecting to the Solana live feed…')),flowLine=h('p',{class:'do-flow'});
 const globeBox=h('section',{class:'do-globe'},globe.el,feedLine,flowLine);
-const vaultNote=h('p',{},'Scan a public wallet above and the vault opens with the reading. It never asks you to connect or sign.');
+const vaultNote=h('p',{},'Scan a public wallet above and the vault opens with the reading. Tap the vault to look inside. It never asks you to connect or sign.');
 const vaultBox=h('section',{class:'do-vault'},vault.el,vaultNote);
 const zone=(title,id,...kids)=>h('section',{class:'do-zone'},h('h3',{},title,id?info(id):null),...kids);
 fill(root,
@@ -198,8 +198,8 @@ function renderMarket(){
   tile('mcap','Market cap',m.mcap,usd,{src:m.live?'from live price':src,learn:'mcap'});
   tile('fdv','FDV',m.fdv,usd,{src:m.live?'from live price':src,learn:'fdv'});
   if(m.kind==='coin'){
-    const pos=has(m.high)&&has(m.low)&&m.high>m.low?(m.price-m.low)/(m.high-m.low)*100:null;
-    tile('range','Position in 24h range',pos,v=>v.toFixed(0)+'%',{src:has(pos)?usd(m.low)+' – '+usd(m.high):'',viz:meter(pos)});
+    const lo=has(m.low)?Math.min(m.low,m.price):null,hi=has(m.high)?Math.max(m.high,m.price):null,pos=hi>lo?(m.price-lo)/(hi-lo)*100:null;
+    tile('range','Position in 24h range',pos,v=>v.toFixed(0)+'%',{src:has(pos)?usd(lo)+' – '+usd(hi):'',viz:meter(pos)});
   }else{
     const holders=sec&&sec.holders,n=has(m.buys)?m.buys+m.sells:null;
     tile('liq','Liquidity',m.liq,usd,{src,learn:'liq'});
