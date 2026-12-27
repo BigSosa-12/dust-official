@@ -41,16 +41,47 @@ const R=Math.random,N=Math.min(520,Math.round(W*H/1400)+180);
 /* every speck starts out in the dark and converges on the statement, then bursts away with it */
 const dust=Array.from({length:N},()=>{const a=R()*7,r=(.45+R()*.6)*Math.max(W,H);return {sx:W/2+Math.cos(a)*r,sy:H/2+Math.sin(a)*r,
   tx:W/2+(R()-.5)*Math.min(W*.94,760),ty:H/2+(R()-.5)*Math.min(H*.34,300),vx:(R()-.5)*900,vy:(R()-.6)*700,s:.6+R()*2.1,d:R()*.35,c:R()<.2?'#fff6d6':R()<.6?'#f2cf72':'#c8912c'}});
-/* gold shimmer falling across the front of the letters */
+/* fairy dust: soft gold motes that fall onto the lettering, roll around its edges, rest in the creases and tumble on */
 const top=el.querySelector('.shimmer'),f=top.getContext('2d');top.width=W*D;top.height=H*D;f.scale(D,D);
-const band=Math.min(W*.96,820),fall=Array.from({length:W<600?150:230},(_,i)=>({x:W/2+(R()-.5)*band,y:H*.24+R()*H*.16,v:H*(.12+R()*.2),d:.4+R()*1.1,s:.7+R()*1.7,p:R()*7,f:9+R()*14,star:i%9===0}));
-function shimmer(t){f.clearRect(0,0,W,H);f.globalCompositeOperation='lighter';
-  const out=t<1.9?1:Math.max(0,1-(t-1.9)/.45);
-  for(const p of fall){const k=t-p.d;if(k<0||!out)continue;
-    const x=p.x+Math.sin(k*3+p.p)*7,y=p.y+p.v*k+H*.11*k*k,tw=.5+.5*Math.sin(t*p.f+p.p),al=Math.min(1,k/.18)*out*(.35+.65*tw);
-    f.globalAlpha=al;f.fillStyle=tw>.82?'#fffbe8':'#f2cf72';f.beginPath();f.arc(x,y,p.s*(.6+.5*tw),0,7);f.fill();
-    f.globalAlpha=al*.45;f.fillRect(x-.4,y-p.s*6,.8,p.s*5);
-    if(p.star&&tw>.6){const r=p.s*5*tw;f.globalAlpha=al;f.fillRect(x-r,y-.5,r*2,1);f.fillRect(x-.5,y-r,1,r*2)}}
+const MW=Math.ceil(W),MH=Math.ceil(H),solid=new Uint8Array(MW*MH);
+let box={l:W*.06,r:W*.94,t:H*.36,b:H*.64},lineTwo=H,motes=[],prev=0;
+function measure(){ /* trace the real letters, using layout positions so the entrance animation does not skew them */
+  const m=document.createElement('canvas');m.width=MW;m.height=MH;const c=m.getContext('2d',{willReadFrequently:true}),words=el.querySelector('.words');
+  c.textBaseline='middle';c.fillStyle='#000';let l=W,r=0,tp=H,bt=0;
+  for(const n of words.querySelectorAll('.l')){const st=getComputedStyle(n),size=parseFloat(st.fontSize),gap=parseFloat(st.letterSpacing)||0,text=n.querySelector('b').textContent;
+    c.font=`900 ${size}px Cinzel, 'Times New Roman', serif`;const wide=[...text].reduce((a,ch)=>a+c.measureText(ch).width+gap,0);
+    let x=words.offsetLeft+n.offsetLeft+(n.offsetWidth-wide)/2;const y=words.offsetTop+n.offsetTop+n.offsetHeight/2;
+    l=Math.min(l,x);r=Math.max(r,x+wide);tp=Math.min(tp,y-size*.5);bt=Math.max(bt,y+size*.5);if(n.classList.contains('z'))lineTwo=Math.min(lineTwo,y-size*.55);
+    for(const ch of text){c.fillText(ch,x,y);x+=c.measureText(ch).width+gap}}
+  const a=c.getImageData(0,0,MW,MH).data;for(let i=0;i<solid.length;i++)solid[i]=a[i*4+3]>110?1:0;
+  box={l,r,t:tp,b:bt}}
+const sprite=rgb=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d'),gr=x.createRadialGradient(16,16,0,16,16,16);
+  gr.addColorStop(0,'rgba(255,246,214,.95)');gr.addColorStop(.18,`rgba(${rgb},.95)`);gr.addColorStop(.45,`rgba(${rgb},.28)`);gr.addColorStop(1,`rgba(${rgb},0)`);x.fillStyle=gr;x.fillRect(0,0,32,32);return c};
+const tints=[sprite('255,226,140'),sprite('255,196,78'),sprite('255,240,200')];
+function seed(){const n=W<600?560:900,w=box.r-box.l;
+  motes=Array.from({length:n},()=>({x:box.l-12+R()*(w+24),y:box.t-8-R()*R()*H*.1,vx:(R()-.5)*26,vy:35+R()*60,d:.35+R()*1.25,s:.6+R()*R()*1.9,c:tints[R()*3|0],p:R()*7,dir:R()<.5?-1:1,rest:0,ghost:0}))}
+const hit=(x,y,two)=>{x|=0;y|=0;return x>=0&&y>=0&&x<MW&&y<MH&&(two||y<lineTwo)&&solid[y*MW+x]===1};
+function step(p,dt,t){
+  p.vy=Math.min(125,p.vy+300*dt);p.vx+=Math.sin(t*5+p.p)*36*dt;p.vx*=1-1.6*dt;p.ghost-=dt;
+  const two=t>1, n=Math.max(1,Math.ceil(Math.max(Math.abs(p.vy),Math.abs(p.vx))*dt/1.2));
+  for(let k=0;k<n;k++){const nx=p.x+p.vx*dt/n,ny=p.y+p.vy*dt/n;
+    if(p.ghost>0||!hit(nx,ny+1,two)||hit(p.x,p.y,two)){p.x=nx;p.y=ny;continue}
+    /* landed: roll off to whichever side is open, like a plinko peg */
+    if(!hit(p.x+p.dir*1.5,p.y+1.5,two)){p.x+=p.dir*1.3;p.y+=1;p.vy=45;p.vx=p.dir*34}
+    else if(!hit(p.x-p.dir*1.5,p.y+1.5,two)){p.dir=-p.dir;p.x+=p.dir*1.3;p.y+=1;p.vy=45;p.vx=p.dir*34}
+    else{p.rest+=dt/n;if(!hit(p.x+p.dir*2,p.y,two))p.x+=p.dir*.8;else p.dir=-p.dir;p.vy=0;
+      /* after a moment in a crease it slips through the gold and keeps falling */
+      if(p.rest>.16+p.p*.045){p.ghost=.14+R()*.1;p.rest=0;p.vy=60}}
+    if(R()<.025){p.vy=-55-R()*60;p.vx=p.dir*(20+R()*50);p.y-=1.5}
+    break}}
+function shimmer(t){
+  const dt=Math.min(.05,Math.max(0,t-prev));prev=t;if(!motes.length){measure();seed()}
+  /* fade the last frame so each mote leaves a soft thread behind it */
+  f.globalCompositeOperation='destination-out';f.fillStyle=`rgba(0,0,0,${Math.min(1,dt*26)})`;f.fillRect(0,0,W,H);f.globalCompositeOperation='lighter';
+  const out=t<1.95?1:Math.max(0,1-(t-1.95)/.42);
+  for(const p of motes){const k=t-p.d;if(k<0)continue;step(p,dt,t);
+    const glow=.72+.28*Math.sin(t*4+p.p),al=Math.min(1,k/.16)*out*glow*Math.max(0,1-Math.max(0,p.y-box.b)/(H*.14));
+    if(al<=0)continue;const d=p.s*3.4;f.globalAlpha=al*.85;f.drawImage(p.c,p.x-d/2,p.y-d/2,d,d)}
   f.globalAlpha=1;f.globalCompositeOperation='source-over'}
 let t0=0,done=false;
 function bolt(y,from,to){g.beginPath();g.moveTo(from,y);for(let x=from+14;x<to;x+=14)g.lineTo(x,y+(R()-.5)*16);g.stroke()}
@@ -59,12 +90,13 @@ function frame(now){
   for(const p of dust){let x,y,al;
     if(t<1.9){const k=Math.min(1,Math.max(0,(t-p.d*.4)/1.05)),q=1-Math.pow(1-k,3);x=p.sx+(p.tx-p.sx)*q+Math.sin(t*6+p.d*20)*4;y=p.sy+(p.ty-p.sy)*q;al=Math.min(1,t/.3)*(k<1?.95:.55)}
     else{const k=t-1.9;x=p.tx+p.vx*k;y=p.ty+p.vy*k+160*k*k;al=Math.max(0,1-k/.5)}
-    g.globalAlpha=al;g.fillStyle=p.c;g.fillRect(x,y,p.s,p.s)}
+    g.globalAlpha=al*.45;g.fillStyle=p.c;g.fillRect(x,y,p.s*.7,p.s*.7)}
   if(t>.55&&t<2){g.strokeStyle='#ffe7a8';g.lineWidth=1;g.shadowColor='#ffb830';g.shadowBlur=10;g.globalAlpha=.75;
     const w=Math.min(W*.92,760),x=W/2-w/2,at=((t-.55)*1.9%1)*w;bolt(H/2+(R()-.5)*H*.2,x+Math.max(0,at-90),x+Math.min(w,at+40));g.shadowBlur=0}
   g.globalAlpha=1;g.globalCompositeOperation='source-over';
   shimmer(t);
   if(t<2.4)requestAnimationFrame(frame)}
+document.fonts&&document.fonts.load("900 40px Cinzel").then(()=>{if(motes.length)measure()},()=>{});
 requestAnimationFrame(frame);
 const end=()=>{if(done)return;done=true;el.remove();css.remove()};
 el.addEventListener('click',end);el.addEventListener('animationend',e=>{if(e.animationName==='iOut')end()});setTimeout(end,2400);
