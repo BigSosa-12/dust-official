@@ -136,7 +136,7 @@ function setTf(k){tf=k;store.set('tf',k);for(const b of rangeBar.children)b.setA
 function showLoading(text){loader.hidden=false;loader.lastChild.textContent=text}
 function showCandles(r){candlesNow=r.list;chart.set(r.list,tf,(cur.mint||cur.id));loader.hidden=true;embed.hidden=true;fill(embed);
   status.className='do-status'+(r.stale?' stale':'');status.textContent=r.stale?`Saved chart from ${clock(r.at)} · checking for new data`:`Live source · updated ${clock(r.at)}`;
-  chartNote.textContent=r.list.length?`${r.list.length} real ${tf} candle${r.list.length>1?'s':''}. Periods with no trades are not drawn. ${r.list.length>=9?'Gold: 9-candle average. ':r.list.length>1?'Gold: line through closing prices. ':''}${r.list.length>=21?'Violet: 21-candle average. ':r.list.length>1?'Violet: candle midpoints. ':''}${r.list[0].v!==null?'Blue: VWAP of loaded candles. ':'No volume bars: the coin feed does not include them. '}${cur.home&&solpool?`Candles: the SOL/USDC pool on ${solpool.dex} (GeckoTerminal). Price and market cap: CoinGecko. `:''}Moving light is decoration.`:'';
+  chartNote.textContent=r.list.length?`${r.list.length} real ${tf} candle${r.list.length>1?'s':''}. Periods with no trades are not drawn. ${r.list.length>=9?'Gold: 9-candle average. ':r.list.length>1?'Gold: line through closing prices. ':''}${r.list.length>=21?'Violet: 21-candle average. ':r.list.length>1?'Violet: candle midpoints. ':''}${r.list[0].v!==null?'Blue: VWAP of loaded candles. ':'No volume bars: the coin feed does not include them. '}${cur.home&&solpool?`Candles: the SOL/USDC pool on ${solpool.dex} (GeckoTerminal). Price and market cap: CoinGecko. `:''}The newest candle and price follow the chain when the live indicator under the globe is green. Moving light is decoration.`:'';
   renderVisuals()}
 function resetChart(){candlesNow=null;chart.set([],tf,'');chartNote.textContent='';status.textContent='';embed.hidden=true;fill(embed);
   const saved=target().pool||target().coin?C.peekCandles(target(),tf):null;
@@ -524,5 +524,5 @@ function start(){
     setInterval(()=>live()&&loadSecurity(seq),200000);setInterval(()=>live()&&loadTrend(),130000);setInterval(()=>live()&&loadNews(),600000)})}
 /* begin loading with the page, so data is ready before the visitor scrolls here */
 start();
-new IntersectionObserver(es=>{visible=es[0].isIntersecting;root.classList.toggle('idle',!visible);if(visible)start()},{rootMargin:'500px'}).observe(root);
+new IntersectionObserver(es=>{visible=es[0].isIntersecting;root.classList.toggle('idle',!visible);if(visible){start();paintLive()}},{rootMargin:'500px'}).observe(root);
 })();
